@@ -810,16 +810,16 @@ function DaGauge({ label, value, barColor = 'bg-[#C85A32]' }) {
 }
 
 function CardPosterVisual({ item, heightClass = 'h-48' }) {
-  if (item.posterUrl) {
+  if (item.backdropUrl || item.posterUrl) {
     return (
-      <div className={`relative w-full overflow-hidden bg-[#EFE8DD] ${heightClass}`}>
+      <div className={`relative aspect-video w-full overflow-hidden bg-[#181818] ${heightClass}`}>
         <img
-          src={item.posterUrl}
+          src={item.backdropUrl || item.posterUrl}
           alt={item.titre}
-          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+          className="h-full w-full object-cover transition-transform duration-700 group-hover:scale-110"
           loading="lazy"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-black/15" />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/10" />
         <div className="absolute left-3 top-3 flex items-center gap-1.5">
           <span className="inline-flex items-center gap-1 rounded-full bg-white/95 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#2B2620] shadow-2xs">
             {item.type === 'Film' ? <Film className="h-3 w-3 text-[#C85A32]" /> : <Tv className="h-3 w-3 text-[#3D6B52]" />}
@@ -861,26 +861,56 @@ function CardPosterVisual({ item, heightClass = 'h-48' }) {
 }
 
 function CinemaRail({ title, items, onSelect, dark = false }) {
+  const railRef = useRef(null);
+
+  useEffect(() => {
+    const rail = railRef.current;
+    if (!rail) return undefined;
+
+    const cards = rail.querySelectorAll('[data-reveal]');
+    if (!('IntersectionObserver' in window)) {
+      cards.forEach((card) => card.classList.add('is-visible'));
+      return undefined;
+    }
+
+    const observer = new IntersectionObserver((entries, currentObserver) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('is-visible');
+          currentObserver.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.12, rootMargin: '0px 0px 40px 0px' });
+
+    cards.forEach((card, index) => {
+      card.style.setProperty('--reveal-delay', `${(index % 5) * 70}ms`);
+      observer.observe(card);
+    });
+
+    return () => observer.disconnect();
+  }, [items]);
+
   if (items.length === 0) return null;
 
   return (
-    <section className="space-y-3">
-      <h2 className={`text-lg font-black sm:text-xl ${dark ? 'text-white' : 'text-[#2B2620]'}`}>
+    <section className="cinema-rail space-y-3">
+      <h2 className={`cinema-rail__title text-lg font-black sm:text-xl ${dark ? 'text-white' : 'text-[#2B2620]'}`}>
         {title}
       </h2>
       <div
-        className="no-scrollbar -mx-4 flex gap-3 overflow-x-auto px-4 pb-2 sm:mx-0 sm:gap-4 sm:px-0"
+        ref={railRef}
+        className="no-scrollbar -mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3 sm:mx-0 sm:gap-4 sm:px-0"
         style={{ scrollbarWidth: 'none' }}
       >
         {items.map((item) => (
-          <article key={item.id} className="w-36 shrink-0 sm:w-40">
+          <article key={item.id} data-reveal className="cinema-reveal w-[78vw] max-w-[330px] shrink-0 snap-start sm:w-[290px] lg:w-[320px]">
             <button
               type="button"
               onClick={() => onSelect(item)}
-              className="group block w-full overflow-hidden rounded-xl text-left shadow-lg transition duration-200 hover:-translate-y-1 hover:shadow-2xl focus:outline-none focus:ring-2 focus:ring-[#C85A32]"
+              className="group block w-full overflow-hidden rounded-md text-left shadow-lg transition duration-300 hover:-translate-y-1 hover:shadow-2xl focus:outline-none focus:ring-2 focus:ring-[#E50914]"
               aria-label={`Ouvrir la fiche de ${item.titre}`}
             >
-              <CardPosterVisual item={item} heightClass="h-52 sm:h-60" />
+              <CardPosterVisual item={item} />
             </button>
             <button
               type="button"
@@ -911,6 +941,7 @@ export default function App() {
   const [catalog, setCatalog] = useState([]);
   const [loading, setLoading] = useState(true);
   const [offlineMode, setOfflineMode] = useState(false);
+  const heroRef = useRef(null);
   const autoHydratedRef = useRef(false);
   const catalogSeedAttemptedRef = useRef(false);
 
@@ -2060,18 +2091,52 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
 
   const isCinemaHome = activeTab === 'home';
 
+  useEffect(() => {
+    const hero = heroRef.current;
+    if (!hero) return undefined;
+
+    const updateParallax = () => {
+      const bounds = hero.getBoundingClientRect();
+      const offset = Math.min(96, Math.max(-24, (window.innerHeight - bounds.top) * 0.12));
+      hero.style.setProperty('--hero-parallax-y', `${offset}px`);
+    };
+
+    updateParallax();
+    window.addEventListener('scroll', updateParallax, { passive: true });
+    return () => window.removeEventListener('scroll', updateParallax);
+  }, [loading, featuredItem?.id]);
+
   // ============================================================================
-  // 7. ÉCRAN DE CHARGEMENT DOUX
+  // 7. ÉCRAN DE CHARGEMENT CINÉMATIQUE
   // ============================================================================
   if (loading) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-[#FAF6F0] text-[#2B2620]">
-        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#C85A32] text-white shadow-lg">
-          <Film className="h-7 w-7 animate-pulse" />
-        </div>
-        <p className="mt-4 text-sm font-bold text-[#7A7167]">
-          Ouverture de Bebs Family...
-        </p>
+      <div className="cinema-loading min-h-screen bg-[#0b0b0b] text-white" aria-busy="true">
+        <header className="border-b border-white/10 bg-black/90 px-5 py-5 sm:px-8">
+          <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-6">
+            <span className="cinema-wordmark text-3xl text-[#E50914]">Bebs <span className="text-white">Family</span></span>
+            <div className="hidden items-center gap-8 md:flex" aria-hidden="true">
+              <span className="cinema-loading__bar w-16" />
+              <span className="cinema-loading__bar w-28" />
+              <span className="cinema-loading__bar w-20" />
+              <span className="cinema-loading__bar w-16" />
+            </div>
+            <span className="cinema-loading__bar w-20" />
+          </div>
+        </header>
+        <main className="mx-auto max-w-[1600px] px-4 pb-14 pt-5 sm:px-8">
+          <div className="cinema-skeleton cinema-loading__hero rounded-xl sm:rounded-2xl" />
+          {[0, 1, 2].map((row) => (
+            <section key={row} className="mt-9" aria-hidden="true">
+              <div className="cinema-loading__bar mb-4 h-6 w-48" />
+              <div className="no-scrollbar flex gap-4 overflow-hidden">
+                {[0, 1, 2, 3, 4].map((card) => (
+                  <div key={card} className="cinema-skeleton aspect-video w-[78vw] max-w-[330px] shrink-0 rounded-md sm:w-[290px] lg:w-[320px]" />
+                ))}
+              </div>
+            </section>
+          ))}
+        </main>
       </div>
     );
   }
@@ -2081,8 +2146,8 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
   // ============================================================================
   return (
     <div
-      className={`min-h-screen selection:bg-[#C85A32]/30 ${
-        isCinemaHome ? 'bg-[#101010] text-white' : 'bg-[#FAF6F0] text-[#2B2620]'
+      className={`cinema-app min-h-screen selection:bg-[#E50914]/30 ${
+        isCinemaHome ? 'cinema-home-view bg-[#0b0b0b] text-white' : 'cinema-interior-view bg-[#0b0b0b] text-white'
       }`}
     >
       {/* TOAST NOTIFICATION */}
@@ -2097,38 +2162,60 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
       {/* HEADER BEBS FAMILY + BARRES DE FILTRES GLOBAUX                         */}
       {/* ====================================================================== */}
       <header
-        className={`sticky top-0 z-30 border-b backdrop-blur-md ${
-          isCinemaHome
-            ? 'border-white/10 bg-[#101010]/95'
-            : 'border-[#E8DFD3] bg-[#FAF6F0]/95'
-        }`}
+        className="cinema-header sticky top-0 z-30 border-b border-white/10 bg-[#080808]/95 backdrop-blur-md"
       >
-        <div className="mx-auto max-w-6xl px-4 py-3.5">
-          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-            <div>
+        <div className="mx-auto max-w-[1600px] px-4 py-3 sm:px-7">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+            <div className="shrink-0">
               <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className={`text-2xl font-black tracking-tight sm:text-[26px] ${isCinemaHome ? 'text-white' : 'text-[#2B2620]'}`}>
-                  Bebs <span className="text-[#C85A32]">Family</span>
+                <h1 className="cinema-wordmark text-3xl leading-none text-[#E50914]">
+                  Bebs <span className="text-white">Family</span>
                 </h1>
-                <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${
-                  isCinemaHome
-                    ? 'border-white/15 bg-white/10 text-white/85'
-                    : 'border-[#3D6B52]/30 bg-[#3D6B52]/10 text-[#3D6B52]'
-                }`}>
+                <span className="hidden rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-extrabold text-white/85 xl:inline-flex">
                   {catalog.length} titres • {profileEngine.watchedCount} vus
                 </span>
               </div>
-              <p className={`mt-0.5 text-xs ${isCinemaHome ? 'text-white/55' : 'text-[#7A7167]'}`}>
+              <p className="mt-0.5 hidden text-[10px] text-white/45 sm:block">
                 Le salon cinéma de <strong>Malo & Momo</strong>
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <nav className="no-scrollbar flex min-w-0 gap-1 overflow-x-auto lg:ml-5 lg:flex-1" aria-label="Navigation principale">
+              {[
+                { id: 'home', label: 'Accueil', count: null },
+                { id: 'quiz', label: 'Choisir ce soir', count: null },
+                { id: 'catalogue', label: 'Ma liste', count: catalogueList.length },
+                { id: 'calibrate', label: 'Donner mon avis', count: swipeQueue.length },
+                { id: 'dna_deploy', label: 'Profil', count: null }
+              ].map((tab) => {
+                const active = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`cinema-nav__item flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-bold transition ${
+                      active
+                        ? 'border-white/10 bg-white/15 text-white'
+                        : 'border-transparent text-white/65 hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                    {tab.count !== null && (
+                      <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${active ? 'bg-white/20 text-white' : 'bg-white/10 text-white/70'}`}>
+                        {tab.count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+
+            <div className="flex shrink-0 flex-wrap items-center gap-2 lg:ml-auto">
               <button
                 onClick={() => handleMassImportFromTmdb()}
                 disabled={isMassImportingTmdb}
                 className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold text-white shadow-2xs transition disabled:opacity-50 ${
-                  isCinemaHome ? 'bg-[#C8323E] hover:bg-[#A82331]' : 'bg-[#3D6B52] hover:bg-[#315742]'
+                  'bg-[#E50914] hover:bg-[#b20710]'
                 }`}
               >
                 {isMassImportingTmdb ? (
@@ -2152,9 +2239,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                   setShowTmdbModal(true);
                 }}
                 className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-extrabold transition hover:border-[#C85A32] ${
-                  isCinemaHome
-                    ? 'border-white/15 bg-white/5 text-white/80'
-                    : 'border-[#E8DFD3] bg-white text-[#5C544B]'
+                  'border-white/15 bg-white/5 text-white/80'
                 }`}
               >
                 <span>Réglages</span>
@@ -2163,9 +2248,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
               <button
                 onClick={() => setShowFiltersDrawer((v) => !v)}
                 className={`inline-flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-bold hover:border-[#C85A32] ${
-                  isCinemaHome
-                    ? 'border-white/15 bg-white/5 text-white/80'
-                    : 'border-[#E8DFD3] bg-white text-[#5C544B]'
+                  'border-white/15 bg-white/5 text-white/80'
                 }`}
                 title="Afficher/Masquer Mes Plateformes & Exclusions"
               >
@@ -2238,44 +2321,6 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
             </div>
           )}
 
-          {/* NAVIGATION 4 ONGLETS PILULES */}
-          <nav className="mt-3 flex gap-2 overflow-x-auto pb-0.5 no-scrollbar">
-            {[
-              { id: 'home', label: 'Accueil', count: null },
-              { id: 'quiz', label: '🍿 Choisir ce soir', count: null },
-              { id: 'catalogue', label: '🎬 Ma liste', count: catalogueList.length },
-              { id: 'calibrate', label: '💬 Donner mon avis', count: swipeQueue.length },
-              { id: 'dna_deploy', label: 'Profil', count: null }
-            ].map((tab) => {
-              const active = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`flex shrink-0 items-center gap-2 rounded-full border px-4 py-2 text-xs font-extrabold transition ${
-                    active
-                      ? isCinemaHome
-                        ? 'border-[#C8323E] bg-[#C8323E] text-white shadow-2xs'
-                        : 'border-[#C85A32] bg-[#C85A32] text-white shadow-2xs'
-                      : isCinemaHome
-                        ? 'border-white/15 bg-white/5 text-white/75 hover:border-white/30 hover:text-white'
-                        : 'border-[#E8DFD3] bg-white text-[#5C544B] hover:border-[#C85A32]/50 hover:text-[#2B2620]'
-                  }`}
-                >
-                  <span>{tab.label}</span>
-                  {tab.count !== null && (
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] ${
-                        active ? 'bg-white/25 text-white' : 'bg-[#F5EFE6] text-[#7A7167]'
-                      }`}
-                    >
-                      {tab.count}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
         </div>
       </header>
 
@@ -2284,23 +2329,23 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
       {/* ====================================================================== */}
       <main className={`mx-auto px-4 py-6 ${isCinemaHome ? 'max-w-screen-2xl' : 'max-w-6xl'}`}>
         {activeTab === 'home' && (
-          <div className="-mx-4 -mt-6 space-y-9 pb-10 sm:-mx-6">
+          <div className="cinema-home -mx-4 -mt-6 space-y-9 pb-10 sm:-mx-6">
             {featuredItem && (
-              <section className="relative isolate flex min-h-[390px] items-end overflow-hidden bg-[#181818] sm:min-h-[470px]">
+              <section ref={heroRef} className="cinema-hero relative isolate mx-3 mt-4 flex min-h-[68svh] items-end overflow-hidden rounded-xl bg-[#181818] sm:mx-5 sm:mt-5 sm:min-h-[74svh] sm:rounded-2xl">
                 {(featuredItem.backdropUrl || featuredItem.posterUrl) && (
                   <img
                     src={featuredItem.backdropUrl || featuredItem.posterUrl}
                     alt=""
-                    className="absolute inset-0 -z-20 h-full w-full object-cover object-center opacity-70"
+                    className="cinema-hero__image absolute inset-0 -z-20 h-full w-full object-cover object-center opacity-80"
                   />
                 )}
                 <div className="absolute inset-0 -z-10 bg-gradient-to-r from-[#101010] via-[#101010]/75 to-transparent" />
                 <div className="absolute inset-0 -z-10 bg-gradient-to-t from-[#101010] via-transparent to-[#101010]/10" />
-                <div className="max-w-2xl px-5 pb-9 pt-28 sm:px-10 sm:pb-12 lg:px-14">
-                  <p className="text-xs font-black uppercase tracking-[0.2em] text-[#F06A67]">
+                <div className="cinema-hero__content max-w-2xl px-5 pb-9 pt-28 sm:px-10 sm:pb-12 lg:px-14">
+                  <p className="text-xs font-black uppercase tracking-[0.15em] text-[#ff555d]">
                     {featuredItem.statut === 'vu' ? 'Dans votre collection' : 'À découvrir'}
                   </p>
-                  <h2 className="mt-3 text-3xl font-black leading-tight text-white sm:text-5xl">
+                  <h2 className="cinema-hero__title mt-3 text-4xl leading-none text-white sm:text-6xl">
                     {featuredItem.titre}
                   </h2>
                   <p className="mt-2 text-sm font-semibold text-white/75">
