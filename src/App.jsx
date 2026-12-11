@@ -1127,14 +1127,15 @@ export default function App() {
   // Onglet 1 : Quiz du Soir (3 choix -> Top 5 API TMDB)
   const [quizStep, setQuizStep] = useState(0);
   const [quizAnswers, setQuizAnswers] = useState({
-    format: 'movie',
-    style: 'ALL',
-    language: 'ALL',
-    mood: 'comedy',
-    pace: 'sunny',
-    energy: 'feelgood',
-    duration: 'ALL',
-    availability: 'my_platforms'
+    format: [],
+    style: [],
+    language: [],
+    mood: [],
+    pace: [],
+    energy: [],
+    duration: [],
+    availability: ['my_platforms'],
+    occasion: []
   });
   const [quizResults, setQuizResults] = useState([]);
   const [quizLoading, setQuizLoading] = useState(false);
@@ -2715,26 +2716,29 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
               let bonus = item.scores?.matchTotal || 80;
               const gStr = (item.genres || []).join(' ').toLowerCase();
 
-              if (answersToUse.mood === 'comedy' && gStr.includes('comédie')) bonus += 8;
-              if (answersToUse.mood === 'emotion' && (gStr.includes('drame') || gStr.includes('émotion') || gStr.includes('romance'))) bonus += 8;
-              if (answersToUse.mood === 'thriller' && (gStr.includes('thriller') || gStr.includes('action') || gStr.includes('crime'))) bonus += 8;
-              if (answersToUse.mood === 'scifi' && (gStr.includes('science') || gStr.includes('aventure') || gStr.includes('fantastique'))) bonus += 8;
+              const moods = answersToUse.mood || [];
+              if (moods.includes('comedy') && gStr.includes('comédie')) bonus += 8;
+              if (moods.includes('emotion') && (gStr.includes('drame') || gStr.includes('émotion') || gStr.includes('romance'))) bonus += 8;
+              if (moods.includes('thriller') && (gStr.includes('thriller') || gStr.includes('action') || gStr.includes('crime'))) bonus += 8;
+              if (moods.includes('scifi') && (gStr.includes('science') || gStr.includes('aventure') || gStr.includes('fantastique'))) bonus += 8;
 
-              if (answersToUse.pace === 'fast' && item.da?.rythme >= 4) bonus += 6;
-              if (answersToUse.pace === 'fast' && item.da?.rythme <= 2) bonus -= 22;
-              if (answersToUse.energy === 'feelgood' && item.da?.doudou >= 4) bonus += 7;
-              if (answersToUse.energy === 'human_drama' && item.da?.emotion >= 4) bonus += 7;
+              const paces = answersToUse.pace || [];
+              if (paces.includes('fast') && item.da?.rythme >= 4) bonus += 6;
+              if (paces.includes('fast') && item.da?.rythme <= 2) bonus -= 22;
+              const energies = answersToUse.energy || [];
+              if (energies.includes('feelgood') && item.da?.doudou >= 4) bonus += 7;
+              if (energies.includes('human_drama') && item.da?.emotion >= 4) bonus += 7;
               if (item.tmdbVote && item.tmdbVote >= 7.5) bonus += 4;
 
-              const occasion = answersToUse.occasion;
+              const occasions = answersToUse.occasion || [];
               const ambiance = String(item.ambiance || '').toLowerCase();
               const titleText = String(item.titre || '').toLowerCase();
-              if (occasion === 'christmas' && (gStr.includes('famili') || gStr.includes('comédie') || ambiance.includes('doudou') || titleText.includes('noël'))) bonus += 12;
-              if (occasion === 'summer_friends' && (gStr.includes('comédie') || gStr.includes('aventure') || ambiance.includes('soleil'))) bonus += 12;
-              if (occasion === 'family_cocoon' && (gStr.includes('famil') || gStr.includes('animation') || ambiance.includes('doudou'))) bonus += 12;
-              if (occasion === 'couple' && (gStr.includes('romance') || gStr.includes('drame') || gStr.includes('émotion'))) bonus += 12;
-              if (occasion === 'action_night' && (gStr.includes('action') || gStr.includes('thriller') || gStr.includes('aventure'))) bonus += 12;
-              if (occasion === 'rainy' && (gStr.includes('drame') || gStr.includes('romance') || item.da?.rythme <= 3)) bonus += 10;
+              if (occasions.includes('christmas') && (gStr.includes('famili') || gStr.includes('comédie') || ambiance.includes('doudou') || titleText.includes('noël'))) bonus += 12;
+              if (occasions.includes('summer_friends') && (gStr.includes('comédie') || gStr.includes('aventure') || ambiance.includes('soleil'))) bonus += 12;
+              if (occasions.includes('family_cocoon') && (gStr.includes('famil') || gStr.includes('animation') || ambiance.includes('doudou'))) bonus += 12;
+              if (occasions.includes('couple') && (gStr.includes('romance') || gStr.includes('drame') || gStr.includes('émotion'))) bonus += 12;
+              if (occasions.includes('action_night') && (gStr.includes('action') || gStr.includes('thriller') || gStr.includes('aventure'))) bonus += 12;
+              if (occasions.includes('rainy') && (gStr.includes('drame') || gStr.includes('romance') || item.da?.rythme <= 3)) bonus += 10;
 
               return Math.min(99, Math.max(40, Math.round(bonus)));
             };
@@ -2744,12 +2748,13 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
             // 1. Interrogation en direct de toute l'API TMDB
             if (tmdbApiKey) {
               try {
-                const mediaTypes = answersToUse.format === 'ALL' ? ['movie', 'tv'] : [answersToUse.format];
+                const formats = answersToUse.format?.length ? answersToUse.format : ['ALL'];
+          const mediaTypes = formats.includes('ALL') ? ['movie', 'tv'] : formats;
                 const providerIds = STREAMING_PLATFORMS.filter((p) => myPlatforms.includes(p.id))
                   .map((p) => p.tmdbId)
                   .join('|');
                 const offerSearches =
-                  answersToUse.availability === 'my_platforms'
+                  (answersToUse.availability || []).includes('my_platforms')
                     ? [
                         ...(providerIds ? [{ monetization: 'flatrate', providers: providerIds }] : []),
                         { monetization: 'free|ads', providers: '' }
@@ -2781,20 +2786,25 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                       `${MINIMUM_RELEASE_YEAR}-01-01`
                     );
 
-                    if (answersToUse.language !== 'ALL') {
-                      params.set('with_original_language', answersToUse.language);
+                    if (answersToUse.language?.length) {
+                      params.set('with_original_language', answersToUse.language.join('|'));
                     }
-                    if (answersToUse.style === 'animation') {
-                      params.set('with_genres', `16,${genreMap[answersToUse.mood] || '35'}`);
+                    if (answersToUse.style?.includes('animation')) {
+                      const selectedMoods = answersToUse.mood || [];
+                      const moodGenres = selectedMoods.map((mood) => genreMap[mood]).filter(Boolean);
+                      params.set('with_genres', `16,${moodGenres.join(',') || '35'}`);
                     } else {
-                      params.set('with_genres', genreMap[answersToUse.mood] || '35');
-                      if (answersToUse.style === 'live') {
+                      const selectedMoods = answersToUse.mood || [];
+                      const moodGenres = selectedMoods.map((mood) => genreMap[mood]).filter(Boolean);
+                      params.set('with_genres', moodGenres.join(',') || '35');
+                      if (answersToUse.style?.includes('live')) {
                         params.set('without_genres', '16');
                       }
                     }
-                    if (mType === 'movie' && answersToUse.duration === 'short') {
+                    const durations = answersToUse.duration || [];
+                    if (mType === 'movie' && durations.includes('short') && !durations.includes('medium')) {
                       params.set('with_runtime.lte', '105');
-                    } else if (mType === 'movie' && answersToUse.duration === 'medium') {
+                    } else if (mType === 'movie' && durations.includes('medium') && !durations.includes('short')) {
                       params.set('with_runtime.lte', '135');
                     }
                     params.set('with_watch_monetization_types', offerSearch.monetization);
@@ -2822,7 +2832,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                         (full.disponibilite.free || []).length > 0 ||
                         (full.disponibilite.ads || []).length > 0;
                       if (
-                        answersToUse.availability === 'my_platforms' &&
+                        (answersToUse.availability || []).includes('my_platforms') &&
                         myPlatforms.length > 0 &&
                         !hasMySubscription &&
                         !hasFreeOffer
@@ -2857,17 +2867,29 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
             const localFiltered = enrichedCatalog
               .filter((item) => item.statut !== 'vu')
               .filter((item) => {
-                if (answersToUse.format === 'movie' && item.type !== 'Film') return false;
-                if (answersToUse.format === 'tv' && item.type !== 'Série') return false;
+                const formats = answersToUse.format || [];
+                if (formats.length > 0 && !formats.includes('ALL')) {
+                  const formatAllowed =
+                    (formats.includes('movie') && item.type === 'Film') ||
+                    (formats.includes('tv') && item.type === 'Série');
+                  if (!formatAllowed) return false;
+                }
                 const gStr = (item.genres || []).join(' ').toLowerCase();
-                if (answersToUse.style === 'live' && gStr.includes('animation')) return false;
-                if (answersToUse.style === 'animation' && !gStr.includes('animation')) return false;
-                if (answersToUse.language === 'fr' && !gStr.includes('française')) return false;
-                if (answersToUse.language === 'en' && gStr.includes('française')) return false;
-                if (answersToUse.duration === 'short' && item.type === 'Film' && item.dureeMin > 105) return false;
-                if (answersToUse.duration === 'medium' && item.type === 'Film' && item.dureeMin > 135) return false;
+                const styles = answersToUse.style || [];
+                if (styles.includes('live') && gStr.includes('animation')) return false;
+                if (styles.includes('animation') && !gStr.includes('animation')) return false;
+                const languages = answersToUse.language || [];
+                if (languages.length > 0 && languages.includes('fr') && !languages.includes('en')) {
+                  if (!gStr.includes('française') && !String(item.originalLanguage || '').toLowerCase().startsWith('fr')) return false;
+                }
+                if (languages.length > 0 && languages.includes('en') && !languages.includes('fr')) {
+                  if (gStr.includes('française') || String(item.originalLanguage || '').toLowerCase().startsWith('fr')) return false;
+                }
+                const durations = answersToUse.duration || [];
+                if (durations.length === 1 && durations.includes('short') && item.type === 'Film' && item.dureeMin > 105) return false;
+                if (durations.length === 1 && durations.includes('medium') && item.type === 'Film' && item.dureeMin > 135) return false;
                 if (!hasNoCostOffer(item)) return false;
-                if (answersToUse.availability === 'my_platforms' && myPlatforms.length > 0) {
+                if ((answersToUse.availability || []).includes('my_platforms') && myPlatforms.length > 0) {
                   const hasMySubscription = (item.disponibilite.included || []).some((provider) =>
                     myPlatforms.some(
                       (myPlatform) => normalizePlatformName(provider.name).toLowerCase() === myPlatform.toLowerCase()
@@ -2878,7 +2900,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                     (item.disponibilite.ads || []).length > 0;
                   if (!hasMySubscription && !hasFreeOffer) return false;
                 }
-                if (answersToUse.pace === 'fast' && item.da?.rythme <= 2) return false;
+                if ((answersToUse.pace || []).includes('fast') && item.da?.rythme <= 2) return false;
                 return true;
               })
               .map((item) => ({
@@ -2904,17 +2926,30 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                 }
               });
 
-            setQuizResults(unique.slice(0, 5));
+            setQuizResults(unique);
             setQuizLoading(false);
           };
 
           const handleSelectQuizOption = (stepKey, val) => {
-            const nextAnswers = { ...quizAnswers, [stepKey]: val };
-            setQuizAnswers(nextAnswers);
+            if (val === 'ALL') {
+              setQuizAnswers((current) => ({ ...current, [stepKey]: [] }));
+              return;
+            }
+
+            setQuizAnswers((current) => {
+              const selected = Array.isArray(current[stepKey]) ? current[stepKey] : [];
+              const nextSelected = selected.includes(val)
+                ? selected.filter((entry) => entry !== val)
+                : [...selected, val];
+              return { ...current, [stepKey]: nextSelected };
+            });
+          };
+
+          const handleNextQuizStep = () => {
             if (quizStep < QUIZ_STEPS.length - 1) {
-              setQuizStep(quizStep + 1);
+              setQuizStep((step) => step + 1);
             } else {
-              runTop5Query(nextAnswers, 1);
+              runTop5Query(quizAnswers, 1);
             }
           };
 
@@ -2973,7 +3008,8 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
 
                     <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
                       {currentStepObj.options.map((opt) => {
-                        const isSelected = quizAnswers[currentStepObj.key] === opt.value;
+                        const selectedValues = quizAnswers[currentStepObj.key] || [];
+                        const isSelected = Array.isArray(selectedValues) && selectedValues.includes(opt.value);
                         return (
                           <button
                             key={opt.value}
@@ -2996,6 +3032,27 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                           </button>
                         );
                       })}
+                    </div>
+
+                    <div className="mt-3 flex items-center justify-between gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setQuizAnswers((current) => ({ ...current, [currentStepObj.key]: [] }))}
+                        className={`rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
+                          (quizAnswers[currentStepObj.key] || []).length === 0
+                            ? 'border-[#C85A32] bg-[#C85A32] text-white'
+                            : 'border-[#E8DFD3] text-[#7A7167] hover:border-[#C85A32]'
+                        }`}
+                      >
+                        Peu importe
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleNextQuizStep}
+                        className="rounded-xl bg-[#C85A32] px-5 py-2.5 text-xs font-extrabold text-white shadow-md hover:bg-[#b24d29]"
+                      >
+                        {quizStep === QUIZ_STEPS.length - 1 ? 'Voir les résultats' : 'Suivant'}
+                      </button>
                     </div>
                   </div>
 
