@@ -1246,7 +1246,14 @@ export default function App() {
   const [importProgress, setImportProgress] = useState(null);
 
   // Onglet 3 : Calibration 1-Clic
-  const [voterMode, setVoterMode] = useState('both'); // 'both' | 'malo' | 'momo'
+  const [voterMode, setVoterMode] = useState(() => {
+    try {
+      const saved = localStorage.getItem('bebs_family_voter_mode');
+      return ['both', 'malo', 'momo'].includes(saved) ? saved : 'both';
+    } catch {
+      return 'both';
+    }
+  });
   const [swipeStep, setSwipeStep] = useState('ask');
   const [skippedIds, setSkippedIds] = useState([]);
 
@@ -2114,13 +2121,11 @@ export default function App() {
 
   const swipeQueue = useMemo(() => {
     return enrichedCatalog.filter((item) => {
-      if (voterMode === 'both' && (
-        (item.statut === 'vu' && item.noteMalo && item.noteMomo) ||
-        (item.notSeenMaloAt && item.notSeenMomoAt)
-      )) return false;
-      if (voterMode === 'malo' && (item.noteMalo || item.notSeenMaloAt)) return false;
-      if (voterMode === 'momo' && (item.noteMomo || item.notSeenMomoAt)) return false;
-      return true;
+      const maloAnswered = Boolean(item.noteMalo || item.notSeenMaloAt);
+      const momoAnswered = Boolean(item.noteMomo || item.notSeenMomoAt);
+      if (voterMode === 'both') return !(maloAnswered && momoAnswered);
+      if (voterMode === 'malo') return !maloAnswered;
+      return !momoAnswered;
     });
   }, [enrichedCatalog, voterMode]);
 
@@ -2138,12 +2143,9 @@ export default function App() {
     const markedAt = new Date().toISOString();
     if (voterMode === 'both') {
       updates = {
-        statut: 'pas_vu',
-        noteMalo: null,
-        noteMomo: null,
-        notSeenMaloAt: markedAt,
-        notSeenMomoAt: markedAt,
-        commentaire: item.commentaire || ''
+        statut: item.noteMalo || item.noteMomo ? 'vu' : 'pas_vu',
+        notSeenMaloAt: item.noteMalo ? null : markedAt,
+        notSeenMomoAt: item.noteMomo ? null : markedAt
       };
     } else if (voterMode === 'malo') {
       updates = {
@@ -3706,6 +3708,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                       key={v.id}
                       onClick={() => {
                         setVoterMode(v.id);
+                        try { localStorage.setItem('bebs_family_voter_mode', v.id); } catch {}
                         setSwipeStep('ask');
                         setSkippedIds([]);
                       }}
