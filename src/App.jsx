@@ -46,6 +46,19 @@ import {
   Settings,
   Menu
 } from 'lucide-react';
+import {
+  TONIGHT_MOODS,
+  TONIGHT_MOOD_MAP,
+  DEFAULT_MOODS,
+  qualityFor,
+  isFrenchTitle,
+  buildTasteProfile,
+  scoreTonight,
+  pickTonight,
+  saveTonightPick,
+  readTonightPick,
+  clearTonightPick
+} from './tonight';
 
 // ============================================================================
 // 1. CONFIGURATION FIREBASE & CLÉ API TMDB OFFICIELLE BEBS FAMILY
@@ -1261,6 +1274,9 @@ export default function App() {
   const [quizLoading, setQuizLoading] = useState(false);
   const [quizPage, setQuizPage] = useState(1);
   const [quizCompleted, setQuizCompleted] = useState(false);
+  const [quizVisible, setQuizVisible] = useState(3);
+  const [tonightPick, setTonightPick] = useState(() => readTonightPick());
+  const [marvelMovies, setMarvelMovies] = useState([]);
 
   // Onglet 2 : Explorer & Catalogue
   const [searchQuery, setSearchQuery] = useState('');
@@ -1685,6 +1701,7 @@ export default function App() {
         backdropUrl: d.backdrop_path ? `https://image.tmdb.org/t/p/w1280${d.backdrop_path}` : null,
         tmdbVote,
         tmdbVoteCount,
+        originalLanguage: d.original_language || null,
         tmdbSeasons: (d.seasons || []).filter((season) => season.season_number > 0),
         ...(allocine || {}),
         trailerYoutubeKey,
@@ -2278,6 +2295,113 @@ export default function App() {
 
   const featuredItem = homepageRails[0]?.items[0] || enrichedCatalog[0] || null;
 
+  // Marathon Marvel : les films du MCU (mot-clé TMDB 180547) dans l'ordre de sortie, sans
+  // ceux déjà vus, pour arriver à jour avant Avengers: Doomsday.
+  useEffect(() => {
+    if (!tmdbApiKey) return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const cached = sessionStorage.getItem('bebs_marvel_v2');
+        if (cached) {
+          setMarvelMovies(JSON.parse(cached));
+          return;
+        }
+        const today = new Date().toISOString().slice(0, 10);
+        const pages = await Promise.all([1, 2, 3].map((page) =>
+          fetch(`https://api.themoviedb.org/3/discover/movie?api_key=${tmdbApiKey}&language=fr-FR&with_keywords=180547&without_genres=16&with_runtime.gte=80&sort_by=primary_release_date.asc&primary_release_date.lte=${today}&vote_count.gte=300&page=${page}`)
+            .then((res) => (res.ok ? res.json() : { results: [] }))
+            .catch(() => ({ results: [] }))
+        ));
+        const movies = pages.flatMap((page) => page.results || []).map((movie) => ({
+          id: `tmdb-movie-${movie.id}`,
+          tmdbId: movie.id,
+          tmdbMediaType: 'movie',
+          titre: movie.title,
+          type: 'Film',
+          annee: (movie.release_date || '').slice(0, 4),
+          synopsis: movie.overview,
+          posterUrl: movie.poster_path ? `https://image.tmdb.org/t/p/w500${movie.poster_path}` : null,
+          backdropUrl: movie.backdrop_path ? `https://image.tmdb.org/t/p/w1280${movie.backdrop_path}` : null,
+          tmdbVote: movie.vote_average,
+          tmdbVoteCount: movie.vote_count,
+          genres: [],
+          statut: 'pas_vu',
+          noteMalo: null,
+          noteMomo: null
+        }));
+        if (cancelled) return;
+        sessionStorage.setItem('bebs_marvel_v2', JSON.stringify(movies));
+        setMarvelMovies(movies);
+      } catch {}
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [tmdbApiKey]);
+
+  const marvelRail = useMemo(() => {
+    const seen = new Set(
+      catalog.filter((item) => item.statut === 'vu').map((item) => item.titre.toLowerCase().trim())
+    );
+    const seenIds = new Set(catalog.filter((item) => item.statut === 'vu' && item.tmdbId).map((item) => item.tmdbId));
+    return marvelMovies
+      .filter((movie) => !seen.has(movie.titre.toLowerCase().trim()) && !seenIds.has(movie.tmdbId))
+      .map((movie) => enrichedCatalog.find((item) => item.tmdbId === movie.tmdbId && item.tmdbMediaType === 'movie') || movie)
+      .slice(0, 12);
+  }, [marvelMovies, catalog, enrichedCatalog]);
+
+  const homeRails = useMemo(() => {
+    if (!marvelRail.length || !homepageRails.length) return homepageRails;
+    return [
+      homepageRails[0],
+      { title: 'Marathon Marvel avant Doomsday : la suite, dans l’ordre', items: marvelRail },
+      ...homepageRails.slice(1)
+    ];
+  }, [homepageRails, marvelRail]);
+
+  // « Alors, ce film ? » : le titre choisi un soir, à noter à la visite suivante.
+  const tonightFollowUp = useMemo(() => {
+    if (!tonightPick || Date.now() - tonightPick.at < 2 * 3600 * 1000) return null;
+    const item = catalog.find((entry) => entry.id === tonightPick.id);
+    if (!item || item.noteMalo || item.noteMomo) return null;
+    return item;
+  }, [tonightPick, catalog]);
+
+  const dismissTonightPick = () => {
+    clearTonightPick();
+    setTonightPick(null);
+  };
+
+  const handleTonightFeedback = async (reactionId) => {
+    const item = tonightFollowUp;
+    if (!item) return;
+    const updates = {
+      statut: 'vu',
+      noteMalo: reactionId,
+      noteMomo: reactionId,
+      notSeenMaloAt: null,
+      notSeenMomoAt: null
+    };
+    try {
+      setCatalog((prev) => {
+        const next = prev.map((entry) => (entry.id === item.id ? { ...entry, ...updates } : entry));
+        saveCatalogBackup(next);
+        return next;
+      });
+      if (user && !offlineMode) {
+        await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family', item.id), updates);
+      }
+      const reaction = REACTION_MAP[reactionId];
+      notify(`${reaction.emoji} Merci ! « ${item.titre} » : ${reaction.label}. Les prochaines idées en tiendront compte.`);
+      dismissTonightPick();
+    } catch (err) {
+      console.error('Unable to save tonight feedback:', err);
+      setCatalog((prev) => prev.map((entry) => (entry.id === item.id ? item : entry)));
+      notify('Impossible d’enregistrer cet avis. Réessaie.');
+    }
+  };
+
   const swipeQueue = useMemo(() => {
     return enrichedCatalog.filter((item) => {
       const maloAnswered = Boolean(item.noteMalo || item.notSeenMaloAt);
@@ -2811,6 +2935,44 @@ export default function App() {
       <main className={`cinema-main mx-auto px-4 py-6 ${isCinemaHome ? 'max-w-screen-2xl' : 'max-w-6xl'}`}>
         {activeTab === 'home' && (
           <div className="cinema-home -mx-4 -mt-6 space-y-9 pb-10 sm:-mx-6">
+            {tonightFollowUp && (
+              <section className="mx-3 mt-4 rounded-xl border border-white/10 bg-[#1c1c1c] p-4 sm:mx-5 sm:p-5">
+                <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                  <div className="flex items-center gap-3">
+                    {tonightFollowUp.posterUrl && (
+                      <img src={tonightFollowUp.posterUrl} alt="" className="h-16 w-11 shrink-0 rounded object-cover" />
+                    )}
+                    <div>
+                      <p className="text-base font-extrabold text-white sm:text-lg">
+                        Alors, « {tonightFollowUp.titre} » ?
+                      </p>
+                      <p className="text-xs font-semibold text-white/60">
+                        Votre avis rend les prochaines idées encore plus justes.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {REACTIONS.map((reaction) => (
+                      <button
+                        key={reaction.id}
+                        type="button"
+                        onClick={() => handleTonightFeedback(reaction.id)}
+                        className="rounded-full border border-white/15 bg-[#2a2a2a] px-3 py-1.5 text-sm font-bold text-white transition hover:border-white/40 hover:bg-[#333333]"
+                      >
+                        {reaction.emoji} {reaction.label}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={dismissTonightPick}
+                      className="rounded-full px-3 py-1.5 text-sm font-semibold text-white/55 hover:text-white"
+                    >
+                      Pas regardé finalement
+                    </button>
+                  </div>
+                </div>
+              </section>
+            )}
             {featuredItem && (
               <section ref={heroRef} className="cinema-hero relative isolate mx-3 mt-4 flex min-h-[68svh] items-end overflow-hidden rounded-xl bg-[#181818] sm:mx-5 sm:mt-5 sm:min-h-[74svh] sm:rounded-2xl">
                 {(featuredItem.backdropUrl || featuredItem.posterUrl) && (
@@ -2863,7 +3025,7 @@ export default function App() {
             )}
 
             <div className="space-y-8 px-4 sm:px-6 lg:px-8">
-              {homepageRails.map((section) => (
+              {homeRails.map((section) => (
                 <CinemaRail
                   key={section.title}
                   title={section.title}
@@ -2918,13 +3080,11 @@ export default function App() {
             },
             {
               key: 'mood',
-              title: 'Quelle émotion recherchez-vous ?',
-              subtitle: 'Choisissez ce qui vous ferait plaisir ce soir.',
+              title: 'Vous avez envie de quoi ce soir ?',
+              subtitle: 'Plusieurs envies possibles. On ne garde que des titres très bien notés.',
               options: [
-                { value: 'comedy', emoji: '😂', label: 'Je veux rire', desc: 'Comédie et humour' },
-                { value: 'emotion', emoji: '❤️', label: 'Je veux de l’émotion', desc: 'Famille, amitié et belles histoires' },
-                { value: 'thriller', emoji: '⚡', label: 'Je veux du suspense', desc: 'Enquête, tension et rebondissements' },
-                { value: 'scifi', emoji: '✨', label: 'Je veux m’évader', desc: 'Aventure et imaginaire' }
+                ...TONIGHT_MOODS.map(({ value, emoji, label, desc }) => ({ value, emoji, label, desc })),
+                { value: 'ALL', emoji: '🎲', label: 'Surprenez-nous', desc: 'Un mélange selon vos goûts' }
               ]
             },
             {
@@ -2984,6 +3144,7 @@ export default function App() {
             setQuizLoading(true);
             setQuizCompleted(true);
             setQuizPage(pageNum);
+            setQuizVisible(3);
 
             const seenTitles = new Set(
               catalog.filter((c) => c.statut === 'vu').map((c) => c.titre.toLowerCase().trim())
@@ -2991,162 +3152,163 @@ export default function App() {
             const seenTmdbIds = new Set(
               catalog.filter((c) => c.statut === 'vu' && c.tmdbId).map((c) => `${c.tmdbMediaType}-${c.tmdbId}`)
             );
+            const moodValues = (answersToUse.mood || []).filter((value) => TONIGHT_MOOD_MAP[value]);
+            const moodsToSearch = moodValues.length ? moodValues : DEFAULT_MOODS;
+            const tasteProfile = buildTasteProfile(catalog);
 
-            const scoreQuizCandidate = (item) => {
-              let bonus = item.scores?.matchTotal || 80;
+            // Questions « Affiner » : petits ajustements, jamais éliminatoires.
+            const refineBonus = (item) => {
+              let bonus = 0;
               const gStr = (item.genres || []).join(' ').toLowerCase();
-
-              const moods = answersToUse.mood || [];
-              if (moods.includes('comedy') && gStr.includes('comédie')) bonus += 8;
-              if (moods.includes('emotion') && (gStr.includes('drame') || gStr.includes('émotion') || gStr.includes('romance'))) bonus += 8;
-              if (moods.includes('thriller') && (gStr.includes('thriller') || gStr.includes('action') || gStr.includes('crime'))) bonus += 8;
-              if (moods.includes('scifi') && (gStr.includes('science') || gStr.includes('aventure') || gStr.includes('fantastique'))) bonus += 8;
-
               const paces = answersToUse.pace || [];
-              if (paces.includes('fast') && item.da?.rythme >= 4) bonus += 6;
-              if (paces.includes('fast') && item.da?.rythme <= 2) bonus -= 22;
+              if (paces.includes('fast') && item.da?.rythme >= 4) bonus += 3;
+              if (paces.includes('fast') && item.da?.rythme <= 2) bonus -= 8;
+              if (paces.includes('slow_ok') && item.da?.rythme <= 3) bonus += 2;
               const energies = answersToUse.energy || [];
-              if (energies.includes('feelgood') && item.da?.doudou >= 4) bonus += 7;
-              if (energies.includes('human_drama') && item.da?.emotion >= 4) bonus += 7;
-              if (item.tmdbVote && item.tmdbVote >= 7.5) bonus += 4;
-
+              if (energies.includes('feelgood') && item.da?.doudou >= 4) bonus += 3;
+              if (energies.includes('human_drama') && item.da?.emotion >= 4) bonus += 3;
+              if (energies.includes('mindbending') && /mystère|thriller|science/.test(gStr)) bonus += 3;
               const occasions = answersToUse.occasion || [];
-              const ambiance = String(item.ambiance || '').toLowerCase();
               const titleText = String(item.titre || '').toLowerCase();
-              if (occasions.includes('christmas') && (gStr.includes('famili') || gStr.includes('comédie') || ambiance.includes('doudou') || titleText.includes('noël'))) bonus += 12;
-              if (occasions.includes('summer_friends') && (gStr.includes('comédie') || gStr.includes('aventure') || ambiance.includes('soleil'))) bonus += 12;
-              if (occasions.includes('family_cocoon') && (gStr.includes('famil') || gStr.includes('animation') || ambiance.includes('doudou'))) bonus += 12;
-              if (occasions.includes('couple') && (gStr.includes('romance') || gStr.includes('drame') || gStr.includes('émotion'))) bonus += 12;
-              if (occasions.includes('action_night') && (gStr.includes('action') || gStr.includes('thriller') || gStr.includes('aventure'))) bonus += 12;
-              if (occasions.includes('rainy') && (gStr.includes('drame') || gStr.includes('romance') || item.da?.rythme <= 3)) bonus += 10;
-
-              return Math.min(99, Math.max(40, Math.round(bonus)));
+              if (occasions.includes('christmas') && (titleText.includes('noël') || gStr.includes('famil'))) bonus += 4;
+              if (occasions.includes('family_cocoon') && (gStr.includes('famil') || gStr.includes('animation'))) bonus += 4;
+              if (occasions.includes('couple') && /romance|drame/.test(gStr)) bonus += 3;
+              if (occasions.includes('action_night') && /action|thriller|aventure/.test(gStr)) bonus += 3;
+              if (occasions.includes('summer_friends') && /comédie|aventure/.test(gStr)) bonus += 3;
+              if (occasions.includes('rainy') && /drame|romance/.test(gStr)) bonus += 3;
+              return bonus;
+            };
+            const rateCandidate = (item) => {
+              const tonight = scoreTonight(item, tasteProfile, moodValues);
+              return { ...item, tonight: { ...tonight, total: tonight.total + refineBonus(item) } };
             };
 
             let candidates = [];
 
-            // 1. Interrogation en direct de toute l'API TMDB
+            // 1. Recherche TMDB : une requête par envie, triée par notoriété et
+            //    par popularité, avec un seuil de qualité strict.
             if (tmdbApiKey) {
               try {
                 const formats = answersToUse.format?.length ? answersToUse.format : ['ALL'];
-          const mediaTypes = formats.includes('ALL') ? ['movie', 'tv'] : formats;
+                const mediaTypes = formats.includes('ALL') ? ['movie', 'tv'] : formats;
                 const providerIds = STREAMING_PLATFORMS.filter((p) => myPlatforms.includes(p.id))
                   .map((p) => p.tmdbId)
                   .join('|');
-                const offerSearches =
-                  (answersToUse.availability || []).includes('my_platforms')
-                    ? [
-                        ...(providerIds ? [{ monetization: 'flatrate', providers: providerIds }] : []),
-                        { monetization: 'free|ads', providers: '' }
-                      ]
-                    : [{ monetization: 'flatrate|free|ads', providers: '' }];
-                const searchedIds = new Set(seenTmdbIds);
-                const searchedTitles = new Set(seenTitles);
+                const onlyMine = (answersToUse.availability || []).includes('my_platforms');
+                const offerSearches = onlyMine
+                  ? [
+                      ...(providerIds ? [{ monetization: 'flatrate', providers: providerIds }] : []),
+                      { monetization: 'free|ads', providers: '' }
+                    ]
+                  : [{ monetization: 'flatrate|free|ads', providers: '' }];
+                const durations = answersToUse.duration || [];
 
-                const genreMap = {
-                  comedy: '35',
-                  emotion: '18,10749',
-                  thriller: '53,80,28',
-                  scifi: '878,12,14'
-                };
-
-                for (const mType of mediaTypes) {
-                  for (const offerSearch of offerSearches) {
-                    const params = new URLSearchParams({
-                      api_key: tmdbApiKey,
-                      language: 'fr-FR',
-                      watch_region: 'FR',
-                      sort_by: 'popularity.desc',
-                      'vote_count.gte': mType === 'movie' ? '80' : '40',
-                      'vote_average.gte': String(MINIMUM_TMDB_RATING),
-                      page: String(pageNum)
+                const queries = [];
+                mediaTypes.forEach((mType) => {
+                  moodsToSearch.forEach((moodValue) => {
+                    const mood = TONIGHT_MOOD_MAP[moodValue];
+                    const spec = mood[mType] || {};
+                    const [minVote, minCount] = qualityFor([moodValue], mType);
+                    offerSearches.forEach((offerSearch) => {
+                      ['vote_count.desc', 'popularity.desc'].forEach((sortBy) => {
+                        const params = new URLSearchParams({
+                          api_key: tmdbApiKey,
+                          language: 'fr-FR',
+                          watch_region: 'FR',
+                          sort_by: sortBy,
+                          'vote_count.gte': String(minCount),
+                          'vote_average.gte': String(minVote),
+                          page: String(pageNum)
+                        });
+                        params.set(
+                          mType === 'movie' ? 'primary_release_date.gte' : 'first_air_date.gte',
+                          `${MINIMUM_RELEASE_YEAR}-01-01`
+                        );
+                        if (spec.genres) params.set('with_genres', spec.genres);
+                        if (spec.keywords) params.set('with_keywords', spec.keywords);
+                        const languages = answersToUse.language || [];
+                        if (mood.language) params.set('with_original_language', mood.language);
+                        else if (languages.length) params.set('with_original_language', languages.join('|'));
+                        if (answersToUse.style?.includes('animation')) {
+                          params.set('with_genres', spec.genres ? `16,${spec.genres}` : '16');
+                        } else {
+                          params.set('without_genres', '16');
+                        }
+                        if (mType === 'movie' && durations.includes('short') && !durations.includes('medium')) {
+                          params.set('with_runtime.lte', '105');
+                        } else if (mType === 'movie' && durations.includes('medium') && !durations.includes('short')) {
+                          params.set('with_runtime.lte', '135');
+                        }
+                        params.set('with_watch_monetization_types', offerSearch.monetization);
+                        if (offerSearch.providers) params.set('with_watch_providers', offerSearch.providers);
+                        queries.push({ mType, moodValue, url: `https://api.themoviedb.org/3/discover/${mType}?${params.toString()}` });
+                      });
                     });
-                    params.set(
-                      mType === 'movie' ? 'primary_release_date.gte' : 'first_air_date.gte',
-                      `${MINIMUM_RELEASE_YEAR}-01-01`
-                    );
+                  });
+                });
 
-                    if (answersToUse.language?.length) {
-                      params.set('with_original_language', answersToUse.language.join('|'));
-                    }
-                    if (answersToUse.style?.includes('animation')) {
-                      const selectedMoods = answersToUse.mood || [];
-                      const moodGenres = selectedMoods.map((mood) => genreMap[mood]).filter(Boolean);
-                      params.set('with_genres', `16,${moodGenres.join(',') || '35'}`);
-                    } else {
-                      const selectedMoods = answersToUse.mood || [];
-                      const moodGenres = selectedMoods.map((mood) => genreMap[mood]).filter(Boolean);
-                      params.set('with_genres', moodGenres.join(',') || '35');
-                      if (answersToUse.style?.includes('live')) {
-                        params.set('without_genres', '16');
-                      }
-                    }
-                    const durations = answersToUse.duration || [];
-                    if (mType === 'movie' && durations.includes('short') && !durations.includes('medium')) {
-                      params.set('with_runtime.lte', '105');
-                    } else if (mType === 'movie' && durations.includes('medium') && !durations.includes('short')) {
-                      params.set('with_runtime.lte', '135');
-                    }
-                    params.set('with_watch_monetization_types', offerSearch.monetization);
-                    if (offerSearch.providers) params.set('with_watch_providers', offerSearch.providers);
-
-                    const res = await fetch(`https://api.themoviedb.org/3/discover/${mType}?${params.toString()}`);
-                    if (!res.ok) throw new Error(`TMDB discovery failed (${res.status})`);
+                const pages = await Promise.all(queries.map(async ({ mType, moodValue, url }) => {
+                  try {
+                    const res = await fetch(url);
+                    if (!res.ok) return [];
                     const data = await res.json();
-                    const hits = (data.results || []).slice(0, 8);
-
-                    for (const h of hits) {
-                      if (!isEligibleTmdbCandidate({ ...h, media_type: mType })) continue;
-                      const keyId = `${mType}-${h.id}`;
-                      const rawTitle = (mType === 'movie' ? h.title : h.name || '').toLowerCase().trim();
-                      if (searchedIds.has(keyId) || searchedTitles.has(rawTitle)) continue;
-
-                      const full = await fetchFullTmdbItem(h.id, mType, tmdbApiKey);
-                      if (!full || !hasNoCostOffer(full)) continue;
-                      const hasMySubscription = (full.disponibilite.included || []).some((provider) =>
-                        myPlatforms.some(
-                          (myPlatform) => normalizePlatformName(provider.name).toLowerCase() === myPlatform.toLowerCase()
-                        )
-                      );
-                      const hasFreeOffer =
-                        (full.disponibilite.free || []).length > 0 ||
-                        (full.disponibilite.ads || []).length > 0;
-                      if (
-                        (answersToUse.availability || []).includes('my_platforms') &&
-                        myPlatforms.length > 0 &&
-                        !hasMySubscription &&
-                        !hasFreeOffer
-                      ) continue;
-
-                      const fullTitle = full.titre.toLowerCase().trim();
-                      if (searchedTitles.has(fullTitle)) continue;
-                      const computed = profileEngine.computeItemMatch(full);
-                      const enriched = {
-                        ...full,
-                        id: `tmdb-${mType}-${h.id}`,
-                        statut: 'pas_vu',
-                        noteMalo: null,
-                        noteMomo: null,
-                        commentaire: '',
-                        scores: computed
-                      };
-                      enriched.quizScore = scoreQuizCandidate(enriched);
-                      candidates.push(enriched);
-                      searchedIds.add(keyId);
-                      searchedTitles.add(rawTitle);
-                      searchedTitles.add(fullTitle);
-                    }
+                    return (data.results || []).slice(0, 6).map((hit) => ({ ...hit, media_type: mType, moodValue }));
+                  } catch {
+                    return [];
                   }
-                }
+                }));
+
+                const hitKeys = new Set(seenTmdbIds);
+                const hits = [];
+                pages.flat().forEach((hit) => {
+                  const keyId = `${hit.media_type}-${hit.id}`;
+                  const rawTitle = String(hit.media_type === 'movie' ? hit.title : hit.name || '').toLowerCase().trim();
+                  if (hitKeys.has(keyId) || seenTitles.has(rawTitle)) return;
+                  if (!isEligibleTmdbCandidate(hit)) return;
+                  hitKeys.add(keyId);
+                  hits.push(hit);
+                });
+
+                const fullItems = await Promise.all(hits.slice(0, 40).map(async (hit) => {
+                  const full = await fetchFullTmdbItem(hit.id, hit.media_type, tmdbApiKey);
+                  if (!full || !hasNoCostOffer(full)) return null;
+                  if (onlyMine && myPlatforms.length > 0) {
+                    const hasMySubscription = (full.disponibilite.included || []).some((provider) =>
+                      myPlatforms.some(
+                        (myPlatform) => normalizePlatformName(provider.name).toLowerCase() === myPlatform.toLowerCase()
+                      )
+                    );
+                    const hasFreeOffer =
+                      (full.disponibilite.free || []).length > 0 || (full.disponibilite.ads || []).length > 0;
+                    if (!hasMySubscription && !hasFreeOffer) return null;
+                  }
+                  if (seenTitles.has(full.titre.toLowerCase().trim())) return null;
+                  const inCatalog = catalog.find((entry) => entry.tmdbId === full.tmdbId && entry.tmdbMediaType === full.tmdbMediaType);
+                  return {
+                    ...full,
+                    ...(inCatalog || {}),
+                    originalLanguage: full.originalLanguage,
+                    tmdbVoteCount: full.tmdbVoteCount,
+                    id: inCatalog?.id || `tmdb-${hit.media_type}-${hit.id}`,
+                    matchedMood: hit.moodValue,
+                    statut: inCatalog?.statut || 'pas_vu',
+                    scores: profileEngine.computeItemMatch(full)
+                  };
+                }));
+                candidates = fullItems.filter(Boolean).map(rateCandidate);
               } catch (err) {
                 console.error('Quiz TMDB error:', err);
               }
             }
 
-            // 2. Complément avec notre catalogue local calibré
+            // 2. Complément avec notre liste, avec le même seuil de qualité.
             const localFiltered = enrichedCatalog
               .filter((item) => item.statut !== 'vu')
               .filter((item) => {
+                const mType = item.type === 'Série' ? 'tv' : 'movie';
+                const [minVote, minCount] = qualityFor(moodValues, mType);
+                if (!item.tmdbVote || item.tmdbVote < minVote) return false;
+                if (item.tmdbVoteCount && item.tmdbVoteCount < minCount) return false;
                 const formats = answersToUse.format || [];
                 if (formats.length > 0 && !formats.includes('ALL')) {
                   const formatAllowed =
@@ -3155,16 +3317,17 @@ export default function App() {
                   if (!formatAllowed) return false;
                 }
                 const gStr = (item.genres || []).join(' ').toLowerCase();
+                if (moodValues.length && !moodValues.some((value) => {
+                  if (value === 'comedy_fr' && !isFrenchTitle(item)) return false;
+                  if (!TONIGHT_MOOD_MAP[value].match) return false;
+                  return TONIGHT_MOOD_MAP[value].match.test(gStr);
+                })) return false;
                 const styles = answersToUse.style || [];
                 if (styles.includes('live') && gStr.includes('animation')) return false;
                 if (styles.includes('animation') && !gStr.includes('animation')) return false;
                 const languages = answersToUse.language || [];
-                if (languages.length > 0 && languages.includes('fr') && !languages.includes('en')) {
-                  if (!gStr.includes('française') && !String(item.originalLanguage || '').toLowerCase().startsWith('fr')) return false;
-                }
-                if (languages.length > 0 && languages.includes('en') && !languages.includes('fr')) {
-                  if (gStr.includes('française') || String(item.originalLanguage || '').toLowerCase().startsWith('fr')) return false;
-                }
+                if (languages.length > 0 && languages.includes('fr') && !languages.includes('en') && !isFrenchTitle(item)) return false;
+                if (languages.length > 0 && languages.includes('en') && !languages.includes('fr') && isFrenchTitle(item)) return false;
                 const durations = answersToUse.duration || [];
                 if (durations.length === 1 && durations.includes('short') && item.type === 'Film' && item.dureeMin > 105) return false;
                 if (durations.length === 1 && durations.includes('medium') && item.type === 'Film' && item.dureeMin > 135) return false;
@@ -3180,13 +3343,9 @@ export default function App() {
                     (item.disponibilite.ads || []).length > 0;
                   if (!hasMySubscription && !hasFreeOffer) return false;
                 }
-                if ((answersToUse.pace || []).includes('fast') && item.da?.rythme <= 2) return false;
                 return true;
               })
-              .map((item) => ({
-                ...item,
-                quizScore: scoreQuizCandidate(item)
-              }));
+              .map(rateCandidate);
 
             localFiltered.forEach((loc) => {
               if (!candidates.some((c) => c.titre.toLowerCase() === loc.titre.toLowerCase())) {
@@ -3196,17 +3355,15 @@ export default function App() {
 
             const unique = [];
             const seenFinal = new Set();
-            candidates
-              .sort((a, b) => b.quizScore - a.quizScore)
-              .forEach((c) => {
-                const k = c.titre.toLowerCase().trim();
-                if (!seenFinal.has(k)) {
-                  seenFinal.add(k);
-                  unique.push(c);
-                }
-              });
+            candidates.forEach((c) => {
+              const k = c.titre.toLowerCase().trim();
+              if (!seenFinal.has(k)) {
+                seenFinal.add(k);
+                unique.push(c);
+              }
+            });
 
-            setQuizResults(unique);
+            setQuizResults(pickTonight(unique, tasteProfile));
             setQuizLoading(false);
           };
 
@@ -3240,8 +3397,7 @@ export default function App() {
               noteMalo: null,
               noteMomo: null
             };
-            delete toSave.quizScore;
-            delete toSave.scores;
+            ['quizScore', 'scores', 'tonight', 'pickLabel', 'pickReason'].forEach((key) => delete toSave[key]);
 
             try {
               if (user && !offlineMode) {
@@ -3255,6 +3411,38 @@ export default function App() {
               notify(`🎬 "${item.titre}" ajouté à Bebs Family !`);
               if (markSeen) openDetailModal(toSave);
             } catch {}
+          };
+
+          // « On regarde ça » : le titre rejoint la liste, la plateforme s'ouvre,
+          // et l'app redemandera votre avis à la prochaine visite.
+          const handleWatchTonight = async (item) => {
+            const inCatalog = catalog.some((entry) => entry.id === item.id);
+            if (!inCatalog) {
+              const toSave = { ...item, statut: 'pas_vu', noteMalo: null, noteMomo: null };
+              ['quizScore', 'scores', 'tonight', 'pickLabel', 'pickReason'].forEach((key) => delete toSave[key]);
+              try {
+                if (user && !offlineMode) {
+                  await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family', toSave.id), toSave);
+                } else {
+                  setCatalog((prev) => {
+                    const next = prev.some((p) => p.id === toSave.id) ? prev : [toSave, ...prev];
+                    saveCatalogBackup(next);
+                    return next;
+                  });
+                }
+              } catch (err) {
+                console.error('Unable to save tonight pick:', err);
+              }
+            }
+            saveTonightPick(item);
+            setTonightPick(readTonightPick());
+            const provider = getAvailabilityProviders(item).find((entry) =>
+              myPlatforms.includes(normalizePlatformName(entry.name))
+            ) || getAvailabilityProviders(item)[0];
+            if (provider) {
+              window.open(getWatchUrl(normalizePlatformName(provider.name), item), '_blank', 'noopener');
+            }
+            notify(`🍿 Bonne soirée avec « ${item.titre} » ! On vous demandera votre avis demain.`);
           };
 
           const currentStepObj = QUIZ_STEPS[quizStep];
@@ -3375,8 +3563,11 @@ export default function App() {
                         ✨ Des idées pour votre soirée
                       </span>
                       <h2 className="mt-0.5 text-xl font-black text-[#2B2620]">
-                        À découvrir ce soir
+                        Nos idées pour ce soir
                       </h2>
+                      <p className="mt-0.5 text-xs font-semibold text-[#7A7167]">
+                        Que des titres très bien notés, choisis d’après vos avis.
+                      </p>
                     </div>
 
                     <div className="flex flex-wrap gap-2">
@@ -3406,7 +3597,7 @@ export default function App() {
                         className="inline-flex items-center gap-1.5 rounded-xl bg-[#C85A32] px-4 py-2 text-xs font-extrabold text-white shadow-2xs hover:bg-[#b24d29]"
                       >
                         <Shuffle className="h-3.5 w-3.5" />
-                        Relancer 5 autres pépites
+                        Nouvelles idées
                       </button>
                     </div>
                   </div>
@@ -3420,7 +3611,7 @@ export default function App() {
                     </div>
                   ) : quizResults.length > 0 ? (
                     <div className="space-y-4">
-                      {quizResults.map((item, idx) => (
+                      {quizResults.slice(0, quizVisible).map((item, idx) => (
                         <article
                           key={item.id}
                           className={`overflow-hidden rounded-3xl border bg-white shadow-2xs transition hover:shadow-md ${
@@ -3445,12 +3636,15 @@ export default function App() {
                                         : 'border border-[#E8DFD3] bg-[#FAF6F0] text-[#2B2620]'
                                     }`}
                                   >
-                                    {idx === 0 ? '🏆 #1 Coup de Cœur du Soir' : `#${idx + 1} Recommandation`}
+                                    {item.pickLabel === 'La valeur sûre' ? '🏆 ' : item.pickLabel === 'Pile vos goûts' ? '❤️ ' : item.pickLabel === 'Le pari' ? '🎲 ' : ''}
+                                    {item.pickLabel || `Idée n° ${idx + 1}`}
                                   </span>
 
-                                  <span className="rounded-xl bg-[#3D6B52]/10 px-2.5 py-1 text-xs font-bold text-[#315742]">
-                                    Recommandé pour vous
-                                  </span>
+                                  {item.tmdbVote ? (
+                                    <span className="rounded-xl bg-[#3D6B52]/10 px-2.5 py-1 text-xs font-bold text-[#315742]">
+                                      ★ {Number(item.tmdbVote).toFixed(1).replace('.', ',')}
+                                    </span>
+                                  ) : null}
                                 </div>
 
                                 <h3
@@ -3463,8 +3657,11 @@ export default function App() {
                                   {item.type} • {item.annee} • {item.duree} • Réal. {item.realisateur}
                                 </p>
 
-                                <div className="mt-2.5">
-                                </div>
+                                {item.pickReason && (
+                                  <p className="mt-2 text-sm font-bold text-[#C85A32]">
+                                    {item.pickReason}
+                                  </p>
+                                )}
 
                                 <p className="mt-3 line-clamp-3 text-xs leading-relaxed text-[#5C544B]">
                                   {item.synopsis}
@@ -3473,8 +3670,14 @@ export default function App() {
 
                               <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#F0E9DF] pt-3">
                                 <button
-                                  onClick={() => openDetailModal(item)}
+                                  onClick={() => handleWatchTonight(item)}
                                   className="rounded-xl bg-[#C85A32] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#b24d29]"
+                                >
+                                  ▶ On regarde ça ce soir
+                                </button>
+                                <button
+                                  onClick={() => openDetailModal(item)}
+                                  className="rounded-xl border border-[#E8DFD3] bg-[#FAF6F0] px-3.5 py-2 text-xs font-bold text-[#2B2620] hover:border-[#C85A32]"
                                 >
                                   En savoir plus
                                 </button>
@@ -3495,6 +3698,23 @@ export default function App() {
                           </div>
                         </article>
                       ))}
+                      <div className="flex justify-center pt-2">
+                        {quizVisible < quizResults.length ? (
+                          <button
+                            onClick={() => setQuizVisible((count) => count + 3)}
+                            className="rounded-xl border border-[#E8DFD3] bg-white px-5 py-2.5 text-sm font-extrabold text-[#2B2620] hover:border-[#C85A32]"
+                          >
+                            Voir 3 autres idées
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => runTop5Query(quizAnswers, quizPage + 1)}
+                            className="rounded-xl border border-[#E8DFD3] bg-white px-5 py-2.5 text-sm font-extrabold text-[#2B2620] hover:border-[#C85A32]"
+                          >
+                            Chercher de nouvelles idées
+                          </button>
+                        )}
+                      </div>
                     </div>
                   ) : (
                     <div className="rounded-3xl border border-[#E8DFD3] bg-white p-10 text-center">

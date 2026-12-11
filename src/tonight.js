@@ -1,0 +1,235 @@
+// Moteur de « Ce soir » : envies, filtre « jamais déçus », goûts du couple
+// appris à partir de leurs avis, et sélection de 3 propositions expliquées.
+
+const REACTION_WEIGHTS = { trop_bien: 3, bien: 1.5, neutre: 0, pas_ouf: -1.5, nul: -3 };
+
+// Seuils de qualité par défaut : note TMDB minimale et nombre d'avis minimal.
+const DEFAULT_QUALITY = { movie: [7.0, 400], tv: [7.5, 150] };
+
+export const TONIGHT_MOODS = [
+  {
+    value: 'comedy_fr', emoji: '🥐', label: 'Comédie française qui fait du bien', desc: 'On rit et on est touchés',
+    movie: { genres: '35' }, tv: { genres: '35' }, language: 'fr',
+    quality: { movie: [6.4, 150], tv: [7.0, 30] },
+    match: /comédie/
+  },
+  {
+    value: 'fresque', emoji: '⚔️', label: 'Grande fresque, aventure', desc: 'Du souffle, des destins',
+    movie: { genres: '12|36|10752' }, tv: { genres: '10759|10768' },
+    match: /aventure|histoire|guerre|war/
+  },
+  {
+    value: 'true_story', emoji: '📜', label: 'Histoire vraie', desc: 'Biopic et faits réels',
+    movie: { genres: '18|36', keywords: '9672' }, tv: { keywords: '9672' },
+    quality: { movie: [6.9, 300], tv: [7.3, 80] },
+    // Seul TMDB sait si c'est une histoire vraie : pas de déduction par genre.
+    match: null
+  },
+  {
+    value: 'thriller', emoji: '🕵️', label: 'Thriller tendu, enquête', desc: 'Tension et rebondissements',
+    movie: { genres: '53|80|9648' }, tv: { genres: '80|9648' },
+    match: /thriller|crime|mystère|policier/
+  },
+  {
+    value: 'spectacle', emoji: '💥', label: 'Gros spectacle', desc: 'Action, super-héros, effets',
+    movie: { genres: '28|878' }, tv: { genres: '10759|10765' },
+    quality: { movie: [6.8, 1000], tv: [7.5, 150] },
+    match: /action|science|fantas/
+  },
+  {
+    value: 'emotion', emoji: '🥹', label: 'Émotion, larmes', desc: 'Une belle histoire qui touche',
+    movie: { genres: '18|10749' }, tv: { genres: '18' },
+    match: /drame|romance/
+  },
+  {
+    value: 'laugh', emoji: '😂', label: 'Juste rire', desc: 'Comédies de tous horizons',
+    movie: { genres: '35' }, tv: { genres: '35' },
+    quality: { movie: [6.7, 300], tv: [7.3, 80] },
+    match: /comédie/
+  }
+];
+
+export const TONIGHT_MOOD_MAP = Object.fromEntries(TONIGHT_MOODS.map((mood) => [mood.value, mood]));
+
+// Sans envie précise, on mélange vos valeurs sûres.
+export const DEFAULT_MOODS = ['comedy_fr', 'thriller', 'fresque'];
+
+export const qualityFor = (moodValues, mediaType) => {
+  const thresholds = (moodValues.length ? moodValues : DEFAULT_MOODS)
+    .map((value) => TONIGHT_MOOD_MAP[value]?.quality?.[mediaType] || DEFAULT_QUALITY[mediaType]);
+  return [Math.min(...thresholds.map((t) => t[0])), Math.min(...thresholds.map((t) => t[1]))];
+};
+
+const lower = (value) => String(value || '').toLowerCase();
+const genreText = (item) => (item.genres || []).join(' ').toLowerCase();
+
+export const isFrenchTitle = (item) =>
+  lower(item.originalLanguage).startsWith('fr') || /française|français/.test(genreText(item));
+
+const peopleOf = (item) =>
+  [item.realisateur, ...(item.casting || []).slice(0, 4)]
+    .flatMap((name) => String(name || '').split(','))
+    .map((name) => name.trim())
+    .filter((name) => name && !/inconnu|non renseign/i.test(name));
+
+const reactionWeight = (item) => {
+  const weights = [item.noteMalo, item.noteMomo]
+    .filter((note) => note in REACTION_WEIGHTS)
+    .map((note) => REACTION_WEIGHTS[note]);
+  if (!weights.length) return null;
+  return weights.reduce((sum, w) => sum + w, 0) / weights.length;
+};
+
+export const buildTasteProfile = (catalog) => {
+  const genres = {};
+  const people = {};
+  let french = 0;
+  const rated = [];
+  catalog.forEach((item) => {
+    const w = reactionWeight(item);
+    if (w === null || w === 0) return;
+    (item.genres || []).forEach((genre) => {
+      genres[lower(genre)] = (genres[lower(genre)] || 0) + w;
+    });
+    peopleOf(item).forEach((name) => {
+      people[name] = (people[name] || 0) + w;
+    });
+    if (isFrenchTitle(item)) french += w;
+    rated.push({ item, w });
+  });
+  rated.sort((a, b) => b.w - a.w);
+  return { genres, people, french, rated, size: rated.length };
+};
+
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+
+// Proximité avec vos avis : positif si ça ressemble à ce que vous avez aimé,
+// négatif si ça ressemble à ce qui vous a déçus.
+export const tasteScore = (item, profile) => {
+  if (!profile.size) return 0;
+  const itemGenres = (item.genres || []).map(lower);
+  const genreScore = itemGenres.length
+    ? itemGenres.reduce((sum, genre) => sum + (profile.genres[genre] || 0), 0) / itemGenres.length
+    : 0;
+  const peopleScore = peopleOf(item).reduce((sum, name) => sum + (profile.people[name] || 0), 0);
+  const frenchScore = isFrenchTitle(item) && profile.french > 0 ? Math.min(3, profile.french / 4) : 0;
+  return clamp(genreScore / 2, -5, 5) + clamp(peopleScore, -6, 8) + frenchScore;
+};
+
+// Le titre adoré qui ressemble le plus à celui-ci, pour expliquer le choix.
+export const tasteReason = (item, profile) => {
+  const itemPeople = peopleOf(item);
+  const itemGenres = new Set((item.genres || []).map(lower));
+  let best = null;
+  profile.rated.filter((entry) => entry.w >= 1.5).forEach(({ item: loved }) => {
+    if (lower(loved.titre) === lower(item.titre)) return;
+    const lovedPeople = peopleOf(loved);
+    const director = loved.realisateur && item.realisateur && lower(loved.realisateur) === lower(item.realisateur);
+    const sharedCast = itemPeople.filter((name) => lovedPeople.includes(name) && name !== item.realisateur);
+    const sharedGenres = (loved.genres || []).filter((genre) => itemGenres.has(lower(genre))).length;
+    const sameOrigin = isFrenchTitle(loved) === isFrenchTitle(item) ? 1 : 0;
+    const score = (director ? 6 : 0) + sharedCast.length * 4 + sharedGenres + sameOrigin;
+    if (!best || score > best.score) best = { score, loved, director, sharedCast, sharedGenres };
+  });
+  if (!best || best.score < 2) return null;
+  if (best.director) return `Même réalisateur que « ${best.loved.titre} », que vous avez adoré`;
+  if (best.sharedCast.length) return `Avec ${best.sharedCast[0]}, comme dans « ${best.loved.titre} »`;
+  return `Dans l’esprit de « ${best.loved.titre} », que vous avez adoré`;
+};
+
+// Note pondérée par le nombre d'avis : 8/10 sur 40 avis compte moins que
+// 7,6/10 sur 20 000.
+export const reliableRating = (item) => {
+  const vote = Number(item.tmdbVote) || 0;
+  const count = Number(item.tmdbVoteCount) || 0;
+  if (!vote) return 6;
+  const prior = 300;
+  return (vote * count + 6.6 * prior) / (count + prior);
+};
+
+const formatCount = (count) =>
+  count >= 1000 ? `${(count / 1000).toFixed(count >= 10000 ? 0 : 1).replace('.', ',')} k` : String(count);
+
+const ratingLine = (item) => {
+  const vote = Number(item.tmdbVote);
+  if (!vote) return 'Très bien noté';
+  const count = Number(item.tmdbVoteCount) || 0;
+  return `${vote.toFixed(1).replace('.', ',')}/10${count ? ` sur ${formatCount(count)} avis` : ''}`;
+};
+
+export const scoreTonight = (item, profile, moodValues) => {
+  const quality = reliableRating(item);
+  const taste = tasteScore(item, profile);
+  const moods = moodValues.length ? moodValues : DEFAULT_MOODS;
+  const text = genreText(item);
+  const moodFit = (item.matchedMood && moods.includes(item.matchedMood)) || moods.some((value) => {
+    const mood = TONIGHT_MOOD_MAP[value];
+    if (!mood?.match) return false;
+    if (value === 'comedy_fr' && !isFrenchTitle(item)) return false;
+    return mood.match.test(text);
+  }) ? 6 : 0;
+  // Votre goût de base (comédie française) ne compte que sans envie précise.
+  const prior = !moodValues.length && isFrenchTitle(item) && /comédie/.test(text) ? 2 : 0;
+  return { quality, taste, total: quality * 10 + taste * 2 + moodFit + prior };
+};
+
+// 3 propositions : la valeur sûre, pile vos goûts, le pari. Le reste suit,
+// trié par score, pour « 3 autres idées ».
+export const pickTonight = (candidates, profile) => {
+  const pool = [...candidates].sort((a, b) => b.tonight.total - a.tonight.total);
+  const used = new Set();
+  const take = (item, label, reason) => {
+    used.add(item.id);
+    return { ...item, pickLabel: label, pickReason: reason };
+  };
+  const picks = [];
+
+  const sure = [...pool]
+    .filter((item) => item.tonight.taste > -2)
+    .sort((a, b) => b.tonight.quality - a.tonight.quality)[0];
+  if (sure) picks.push(take(sure, 'La valeur sûre', ratingLine(sure)));
+
+  const mineCandidates = pool.filter((item) => !used.has(item.id));
+  const mine = [...mineCandidates].sort((a, b) => b.tonight.taste - a.tonight.taste)[0];
+  if (mine) {
+    const reason = mine.tonight.taste > 0.5 ? tasteReason(mine, profile) : null;
+    picks.push(take(mine, 'Pile vos goûts', reason || `Ce qui colle le mieux à vos avis • ${ratingLine(mine)}`));
+  }
+
+  const betCandidates = pool.filter((item) => !used.has(item.id) && item.tonight.quality >= 6.9);
+  const bet = [...betCandidates].sort((a, b) => a.tonight.taste - b.tonight.taste)[0]
+    || pool.find((item) => !used.has(item.id));
+  if (bet) picks.push(take(bet, 'Le pari', `Un peu différent de vos habitudes, mais ${ratingLine(bet)}`));
+
+  const rest = pool
+    .filter((item) => !used.has(item.id))
+    .map((item) => ({
+      ...item,
+      pickLabel: null,
+      pickReason: (item.tonight.taste > 0.5 && tasteReason(item, profile)) || ratingLine(item)
+    }));
+  return [...picks, ...rest];
+};
+
+// --- « Alors, ce film ? » : le titre choisi pour la soirée -------------------
+const PICK_KEY = 'bebs_tonight_pick';
+
+export const saveTonightPick = (item) => {
+  try {
+    localStorage.setItem(PICK_KEY, JSON.stringify({ id: item.id, titre: item.titre, at: Date.now() }));
+  } catch {}
+};
+
+export const readTonightPick = () => {
+  try {
+    return JSON.parse(localStorage.getItem(PICK_KEY) || 'null');
+  } catch {
+    return null;
+  }
+};
+
+export const clearTonightPick = () => {
+  try {
+    localStorage.removeItem(PICK_KEY);
+  } catch {}
+};
