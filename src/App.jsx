@@ -96,6 +96,38 @@ const STREAMING_PLATFORMS = [
   { id: 'Paramount+', short: 'P+', bg: 'bg-[#0064FF]', text: 'text-white', tmdbId: 531 }
 ];
 
+const TMDB_GENRE_NAMES = {
+  12: 'Aventure',
+  14: 'Fantastique',
+  16: 'Animation',
+  18: 'Drame',
+  27: 'Horreur',
+  28: 'Action',
+  35: 'Comédie',
+  53: 'Thriller',
+  80: 'Crime',
+  99: 'Documentaire',
+  10749: 'Romance',
+  10751: 'Familial',
+  878: 'Science-Fiction',
+  10759: 'Action & Aventure',
+  10765: 'Science-Fiction & Fantastique'
+};
+
+function normalizePlatformName(providerName) {
+  const name = providerName.toLowerCase();
+  if (name.includes('netflix')) return 'Netflix';
+  if (name.includes('amazon') || name.includes('prime')) return 'Prime Video';
+  if (name.includes('canal')) return 'Canal+';
+  if (name.includes('disney')) return 'Disney+';
+  if (name.includes('max')) return 'Max';
+  if (name.includes('ocs') || name.includes('ciné+')) return 'Ciné+ OCS';
+  if (name.includes('apple')) return 'Apple TV+';
+  if (name.includes('arte')) return 'Arte';
+  if (name.includes('paramount')) return 'Paramount+';
+  return providerName;
+}
+
 const EXCLUSION_TAGS = [
   { id: 'lent', emoji: '🐌', label: 'Rythme lent / contemplatif' },
   { id: 'triste', emoji: '😭', label: 'Fin triste / trop lourd' },
@@ -693,6 +725,47 @@ function PlatformPill({ name }) {
   );
 }
 
+function AvailabilitySummary({ item, compact = false }) {
+  const availability = item.disponibilite;
+  if (!availability?.verified) {
+    return <span className="text-[11px] font-semibold text-[#7A7167]">Disponibilité à vérifier</span>;
+  }
+
+  const groups = [
+    { label: 'Abonnement', providers: availability.included || [], style: 'bg-[#3D6B52]/10 text-[#315742]' },
+    { label: 'Gratuit', providers: availability.free || [], style: 'bg-sky-50 text-sky-800' },
+    { label: 'Avec pub', providers: availability.ads || [], style: 'bg-amber-50 text-amber-900' }
+  ].filter((group) => group.providers.length > 0);
+
+  if (groups.length === 0) {
+    return <span className="text-[11px] font-semibold text-[#7A7167]">Aucune offre incluse ou gratuite trouvée</span>;
+  }
+
+  return (
+    <div className={`flex ${compact ? 'flex-col' : 'flex-wrap'} gap-1.5`}>
+      {groups.map((group) => (
+        <span
+          key={group.label}
+          className={`inline-flex w-fit items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-bold ${group.style}`}
+        >
+          <span>{group.label} :</span>
+          <span>{group.providers.map((provider) => provider.name).join(', ')}</span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function hasNoCostOffer(item) {
+  const availability = item.disponibilite;
+  return Boolean(
+    availability?.verified &&
+      ((availability.included || []).length > 0 ||
+        (availability.free || []).length > 0 ||
+        (availability.ads || []).length > 0)
+  );
+}
+
 function ReactionBadge({ reactionId, prefix }) {
   if (!reactionId || !REACTION_MAP[reactionId]) return null;
   const r = REACTION_MAP[reactionId];
@@ -821,7 +894,7 @@ export default function App() {
       return ['lent'];
     }
   });
-  const [showFiltersDrawer, setShowFiltersDrawer] = useState(true);
+  const [showFiltersDrawer, setShowFiltersDrawer] = useState(false);
 
   // Navigation 4 onglets principaux
   const [activeTab, setActiveTab] = useState('quiz'); // 'quiz' | 'catalogue' | 'calibrate' | 'dna_deploy'
@@ -845,11 +918,20 @@ export default function App() {
 
   // Onglet 2 : Explorer & Catalogue
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL' | 'pas_vu' | 'vu' | 'coups_de_coeur'
-  const [sortBy, setSortBy] = useState('match'); // 'match' | 'unseen' | 'popularity'
+  const [statusFilter, setStatusFilter] = useState('pas_vu'); // 'ALL' | 'pas_vu' | 'vu' | 'coups_de_coeur'
+  const [sortBy, setSortBy] = useState('unseen'); // 'match' | 'unseen' | 'popularity'
   const [tmdbSearchResults, setTmdbSearchResults] = useState([]);
   const [isSearchingTmdb, setIsSearchingTmdb] = useState(false);
   const [importingId, setImportingId] = useState(null);
+  const [catalogImportPage, setCatalogImportPage] = useState(() => {
+    try {
+      const savedPage = Number(localStorage.getItem('bebs_family_catalog_page'));
+      return Number.isInteger(savedPage) && savedPage >= 1 && savedPage <= 500 ? savedPage : 1;
+    } catch {
+      return 1;
+    }
+  });
+  const [importProgress, setImportProgress] = useState(null);
 
   // Onglet 3 : Calibration 1-Clic
   const [voterMode, setVoterMode] = useState('both'); // 'both' | 'malo' | 'momo'
@@ -1104,20 +1186,39 @@ export default function App() {
         videos.find((v) => v.site === 'YouTube');
       const trailerYoutubeKey = trailer ? trailer.key : null;
 
-      const frProviders = d['watch/providers']?.results?.FR?.flatrate || [];
-      const mappedPlatforms = [];
-      frProviders.forEach((p) => {
-        const name = p.provider_name.toLowerCase();
-        if (name.includes('netflix') && !mappedPlatforms.includes('Netflix')) mappedPlatforms.push('Netflix');
-        else if ((name.includes('amazon') || name.includes('prime')) && !mappedPlatforms.includes('Prime Video')) mappedPlatforms.push('Prime Video');
-        else if (name.includes('canal') && !mappedPlatforms.includes('Canal+')) mappedPlatforms.push('Canal+');
-        else if (name.includes('disney') && !mappedPlatforms.includes('Disney+')) mappedPlatforms.push('Disney+');
-        else if (name.includes('max') && !mappedPlatforms.includes('Max')) mappedPlatforms.push('Max');
-        else if ((name.includes('ocs') || name.includes('ciné+')) && !mappedPlatforms.includes('Ciné+ OCS')) mappedPlatforms.push('Ciné+ OCS');
-        else if (name.includes('apple') && !mappedPlatforms.includes('Apple TV+')) mappedPlatforms.push('Apple TV+');
-        else if (name.includes('arte') && !mappedPlatforms.includes('Arte')) mappedPlatforms.push('Arte');
-        else if (name.includes('paramount') && !mappedPlatforms.includes('Paramount+')) mappedPlatforms.push('Paramount+');
-      });
+      let providersByRegion = d['watch/providers']?.results;
+      if (!providersByRegion?.FR) {
+        const providersResponse = await fetch(
+          `https://api.themoviedb.org/3/${mediaType}/${tmdbId}/watch/providers?api_key=${encodeURIComponent(key)}`
+        );
+        if (providersResponse.ok) {
+          const providersData = await providersResponse.json();
+          providersByRegion = providersData.results;
+        } else {
+          console.error(`TMDB provider lookup failed (${providersResponse.status}) for ${mediaType}/${tmdbId}`);
+        }
+      }
+      const franceAvailability = providersByRegion?.FR;
+      const toProviders = (providers = []) =>
+        providers.map((provider) => ({
+          id: provider.provider_id,
+          name: provider.provider_name,
+          logo: provider.logo_path || null
+        }));
+      const availability = {
+        verified: Boolean(franceAvailability),
+        checkedAt: franceAvailability ? new Date().toISOString() : null,
+        included: toProviders(franceAvailability?.flatrate),
+        free: toProviders(franceAvailability?.free),
+        ads: toProviders(franceAvailability?.ads),
+        link: franceAvailability?.link || null
+      };
+      const allProviders = [
+        ...availability.included,
+        ...availability.free,
+        ...availability.ads
+      ];
+      const mappedPlatforms = [...new Set(allProviders.map((provider) => normalizePlatformName(provider.name)))];
 
       const gJoined = genres.join(' ').toLowerCase();
       let ambiance = 'Comédie rythmée';
@@ -1156,7 +1257,8 @@ export default function App() {
         realisateur,
         casting,
         genres: genres.length > 0 ? genres : ['Cinéma'],
-        plateformes: mappedPlatforms.length > 0 ? mappedPlatforms : ['Canal+', 'Prime Video'],
+        plateformes: mappedPlatforms,
+        disponibilite: availability,
         ambiance,
         warnings,
         synopsis: d.overview || 'Synopsis français disponible sur TMDB.',
@@ -1194,11 +1296,15 @@ export default function App() {
             const full = await fetchFullTmdbItem(hit.id, sType, tmdbApiKey);
             if (full && full.posterUrl) {
               const updates = {
+                tmdbId: full.tmdbId,
+                tmdbMediaType: full.tmdbMediaType,
                 posterUrl: full.posterUrl,
                 backdropUrl: full.backdropUrl,
                 trailerYoutubeKey: full.trailerYoutubeKey,
                 tmdbVote: full.tmdbVote,
-                casting: full.casting?.length ? full.casting : item.casting
+                casting: full.casting?.length ? full.casting : item.casting,
+                plateformes: full.plateformes,
+                disponibilite: full.disponibilite
               };
               if (user && !offlineMode) {
                 await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family', item.id), updates);
@@ -1212,7 +1318,7 @@ export default function App() {
     })();
   }, [loading, tmdbApiKey, catalog, user, offlineMode]);
 
-  // Aspiration massive depuis TMDB (films & séries populaires en France + affiches HD)
+  // Charge les pages populaires par lots, puis vérifie la fiche et les offres françaises.
   const handleMassImportFromTmdb = async (explicitKey) => {
     const key = explicitKey || tmdbApiKey;
     if (!key) {
@@ -1221,78 +1327,141 @@ export default function App() {
     }
 
     setIsMassImportingTmdb(true);
-    notify('⚡ Aspiration TMDB : récupération des pépites FR & affiches HD...');
-
+    setImportProgress({ done: 0, total: 0 });
+    notify('Recherche de nouveaux films et séries...');
     try {
-      const endpoints = [
-        `https://api.themoviedb.org/3/discover/movie?api_key=${encodeURIComponent(
-          key
-        )}&language=fr-FR&region=FR&watch_region=FR&with_original_language=fr&with_genres=35,18&sort_by=popularity.desc&vote_count.gte=50&page=1`,
-        `https://api.themoviedb.org/3/discover/tv?api_key=${encodeURIComponent(
-          key
-        )}&language=fr-FR&watch_region=FR&with_original_language=fr&with_genres=35,18&sort_by=popularity.desc&vote_count.gte=30&page=1`,
-        `https://api.themoviedb.org/3/trending/all/week?api_key=${encodeURIComponent(
-          key
-        )}&language=fr-FR&region=FR`
-      ];
+      const pagesPerType = 5;
+      const firstPage = catalogImportPage;
+      const lastPage = Math.min(500, firstPage + pagesPerType - 1);
+      const candidates = [];
 
-      const collectedRaw = [];
-      for (const ep of endpoints) {
-        try {
-          const r = await fetch(ep);
-          const json = await r.json();
-          const isTvEp = ep.includes('/discover/tv');
-          const isMovieEp = ep.includes('/discover/movie');
-          (json.results || []).slice(0, 12).forEach((entry) => {
-            const mType = entry.media_type || (isTvEp ? 'tv' : isMovieEp ? 'movie' : 'movie');
-            if (mType === 'movie' || mType === 'tv') {
-              collectedRaw.push({ id: entry.id, media_type: mType });
-            }
+      for (const mediaType of ['movie', 'tv']) {
+        for (let page = firstPage; page <= lastPage; page += 1) {
+          const params = new URLSearchParams({
+            api_key: key,
+            language: 'fr-FR',
+            sort_by: 'popularity.desc',
+            include_adult: 'false',
+            page: String(page),
+            'vote_count.gte': mediaType === 'movie' ? '80' : '40'
           });
-        } catch {}
+          const response = await fetch(
+            `https://api.themoviedb.org/3/discover/${mediaType}?${params.toString()}`
+          );
+          if (!response.ok) throw new Error(`TMDB ${mediaType} search failed (${response.status})`);
+          const data = await response.json();
+          (data.results || []).forEach((entry) => candidates.push({ ...entry, media_type: mediaType }));
+        }
       }
 
-      const uniqueRaw = [];
-      const seenKeys = new Set();
-      collectedRaw.forEach((r) => {
-        const k = `${r.media_type}-${r.id}`;
-        if (!seenKeys.has(k)) {
-          seenKeys.add(k);
-          uniqueRaw.push(r);
-        }
+      const existingIds = new Set(catalog.map((item) => item.id));
+      const existingTitles = new Set(catalog.map((item) => item.titre.toLowerCase().trim()));
+      const uniqueCandidates = [];
+      const queuedIds = new Set();
+      const queuedTitles = new Set();
+      candidates.forEach((candidate) => {
+        const title = (candidate.title || candidate.name || '').toLowerCase().trim();
+        const id = `tmdb-${candidate.media_type}-${candidate.id}`;
+        if (!title || existingIds.has(id) || queuedIds.has(id) || existingTitles.has(title) || queuedTitles.has(title)) return;
+        queuedIds.add(id);
+        queuedTitles.add(title);
+        uniqueCandidates.push(candidate);
       });
 
+      setImportProgress({ done: 0, total: uniqueCandidates.length });
+      let nextIndex = 0;
       let addedCount = 0;
-      for (const raw of uniqueRaw.slice(0, 24)) {
-        const docId = `tmdb-${raw.media_type}-${raw.id}`;
-        if (catalog.some((c) => c.id === docId)) continue;
-        const full = await fetchFullTmdbItem(raw.id, raw.media_type, key);
-        if (!full || !full.posterUrl) continue;
-        if (catalog.some((c) => c.titre.toLowerCase() === full.titre.toLowerCase())) continue;
-
-        const newDoc = {
-          ...full,
-          id: docId,
-          statut: 'pas_vu',
-          noteMalo: null,
-          noteMomo: null,
-          commentaire: ''
-        };
-
-        if (user && !offlineMode) {
-          await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family', docId), newDoc);
-        } else {
-          setCatalog((prev) => [newDoc, ...prev]);
+      let verifiedCount = 0;
+      let failedCount = 0;
+      const workers = Array.from({ length: 5 }, async () => {
+        while (nextIndex < uniqueCandidates.length) {
+          const candidate = uniqueCandidates[nextIndex];
+          nextIndex += 1;
+          const docId = `tmdb-${candidate.media_type}-${candidate.id}`;
+          try {
+            const full = await fetchFullTmdbItem(candidate.id, candidate.media_type, key);
+            const title = candidate.title || candidate.name;
+            const year = (candidate.release_date || candidate.first_air_date || '').slice(0, 4);
+            const newDoc = {
+              ...(full || {
+                tmdbId: candidate.id,
+                tmdbMediaType: candidate.media_type,
+                titre: title,
+                type: candidate.media_type === 'movie' ? 'Film' : 'Série',
+                annee: year ? Number(year) : null,
+                duree: 'Durée inconnue',
+                dureeMin: 0,
+                genres: (candidate.genre_ids || []).map((genreId) => TMDB_GENRE_NAMES[genreId]).filter(Boolean),
+                plateformes: [],
+                disponibilite: {
+                  verified: false,
+                  checkedAt: null,
+                  included: [],
+                  free: [],
+                  ads: [],
+                  link: null
+                },
+                ambiance: 'À découvrir',
+                warnings: [],
+                synopsis: candidate.overview || 'Résumé indisponible pour le moment.',
+                posterUrl: candidate.poster_path
+                  ? `https://image.tmdb.org/t/p/w500${candidate.poster_path}`
+                  : null,
+                backdropUrl: candidate.backdrop_path
+                  ? `https://image.tmdb.org/t/p/w1280${candidate.backdrop_path}`
+                  : null,
+                tmdbVote: candidate.vote_average
+                  ? Number(candidate.vote_average.toFixed(1))
+                  : null,
+                da: { rythme: 3, emotion: 3, humour: 3, doudou: 3 }
+              }),
+              id: docId,
+              statut: 'pas_vu',
+              noteMalo: null,
+              noteMomo: null,
+              commentaire: ''
+            };
+            const normalizedTitle = newDoc.titre.toLowerCase().trim();
+            if (existingTitles.has(normalizedTitle)) continue;
+            existingTitles.add(normalizedTitle);
+            if (user && !offlineMode) {
+              await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family', docId), newDoc);
+            } else {
+              setCatalog((prev) => [newDoc, ...prev]);
+            }
+            if (newDoc.disponibilite?.verified) verifiedCount += 1;
+            addedCount += 1;
+          } catch (err) {
+            failedCount += 1;
+            console.error(`Unable to add catalogue item ${docId}:`, err);
+          } finally {
+            setImportProgress((progress) =>
+              progress ? { ...progress, done: progress.done + 1 } : progress
+            );
+          }
         }
-        addedCount += 1;
+      });
+      await Promise.all(workers);
+      const nextPage = lastPage >= 500 ? 1 : lastPage + 1;
+      setCatalogImportPage(nextPage);
+      try {
+        localStorage.setItem('bebs_family_catalog_page', String(nextPage));
+      } catch {
+        console.error('Unable to save the next catalogue page locally.');
       }
-
-      notify(`🎉 +${addedCount} nouvelles pépites TMDB avec affiches HD ajoutées à Bebs Family !`);
+      notify(
+        addedCount > 0
+          ? `${addedCount} titres ajoutés, ${verifiedCount} disponibilités vérifiées. Les autres seront vérifiées à l’ouverture de leur fiche.${failedCount ? ` ${failedCount} titres n’ont pas pu être ajoutés.` : ''}`
+          : failedCount
+            ? `${failedCount} titres n’ont pas pu être ajoutés. Réessaie dans un instant.`
+            : 'Aucun nouveau titre dans ce lot. Le lot suivant est prêt.'
+      );
     } catch (err) {
       console.error(err);
-      notify('Erreur lors de la synchronisation TMDB.');
+      notify('Impossible de charger le catalogue. Réessaie dans un instant.');
     } finally {
       setIsMassImportingTmdb(false);
+      setImportProgress(null);
     }
   };
 
@@ -1356,8 +1525,8 @@ export default function App() {
       ...full,
       id: docId,
       statut: markWatched ? 'vu' : 'pas_vu',
-      noteMalo: markWatched ? 'trop_bien' : null,
-      noteMomo: markWatched ? 'trop_bien' : null,
+      noteMalo: null,
+      noteMomo: null,
       commentaire: ''
     };
 
@@ -1369,7 +1538,10 @@ export default function App() {
       }
       notify(`🎬 "${newItem.titre}" ajouté à Bebs Family !`);
       if (markWatched) openDetailModal(newItem);
-    } catch {}
+    } catch (err) {
+      console.error('Unable to add search result:', err);
+      notify('Impossible d’ajouter ce titre. Réessaie.');
+    }
     setImportingId(null);
   };
 
@@ -1383,38 +1555,48 @@ export default function App() {
     setDetailComment(item.commentaire || '');
     setShowTrailer(false);
 
-    if (tmdbApiKey && !item.posterUrl) {
-      setIsEnrichingModal(true);
-      try {
-        const sType = item.type === 'Série' ? 'tv' : 'movie';
-        const res = await fetch(
-          `https://api.themoviedb.org/3/search/${sType}?api_key=${encodeURIComponent(
+    if (!tmdbApiKey) return;
+    setIsEnrichingModal(true);
+    try {
+      const mediaType = item.tmdbMediaType || (item.type === 'Série' ? 'tv' : 'movie');
+      let tmdbId = item.tmdbId;
+      if (!tmdbId) {
+        const searchResponse = await fetch(
+          `https://api.themoviedb.org/3/search/${mediaType}?api_key=${encodeURIComponent(
             tmdbApiKey
           )}&language=fr-FR&query=${encodeURIComponent(item.titre)}`
         );
-        const data = await res.json();
-        const hit = (data.results || [])[0];
-        if (hit) {
-          const full = await fetchFullTmdbItem(hit.id, sType);
-          if (full) {
-            const updates = {
-              posterUrl: full.posterUrl,
-              backdropUrl: full.backdropUrl,
-              trailerYoutubeKey: full.trailerYoutubeKey,
-              tmdbVote: full.tmdbVote,
-              casting: full.casting?.length ? full.casting : item.casting,
-              realisateur: full.realisateur || item.realisateur
-            };
-            const merged = { ...item, ...updates };
-            setSelectedItem(merged);
-            if (user && !offlineMode) {
-              await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family', item.id), updates);
-            } else {
-              setCatalog((prev) => prev.map((x) => (x.id === item.id ? merged : x)));
-            }
+        if (!searchResponse.ok) throw new Error(`TMDB search failed (${searchResponse.status})`);
+        const searchData = await searchResponse.json();
+        tmdbId = searchData.results?.[0]?.id;
+      }
+
+      if (tmdbId) {
+        const full = await fetchFullTmdbItem(tmdbId, mediaType);
+        if (full) {
+          const merged = {
+            ...item,
+            ...full,
+            id: item.id,
+            statut: item.statut,
+            noteMalo: item.noteMalo,
+            noteMomo: item.noteMomo,
+            commentaire: item.commentaire
+          };
+          setSelectedItem(merged);
+          const updates = { ...merged };
+          delete updates.id;
+          if (user && !offlineMode) {
+            await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family', item.id), updates);
+          } else {
+            setCatalog((prev) => prev.map((x) => (x.id === item.id ? merged : x)));
           }
         }
-      } catch {}
+      }
+    } catch (err) {
+      console.error('Unable to refresh film details:', err);
+      notify('Impossible de vérifier les offres pour le moment.');
+    } finally {
       setIsEnrichingModal(false);
     }
   };
@@ -1437,7 +1619,10 @@ export default function App() {
       }
       setSelectedItem((prev) => ({ ...prev, ...updates }));
       notify(`💾 Avis enregistrés pour "${selectedItem.titre}" !`);
-    } catch {}
+    } catch (err) {
+      console.error('Unable to save film reviews:', err);
+      notify('Impossible d’enregistrer vos avis. Réessaie.');
+    }
   };
 
   // --------------------------------------------------------------------------
@@ -1486,7 +1671,7 @@ export default function App() {
   const currentSwipeCard = useMemo(() => {
     if (swipeQueue.length === 0) return null;
     const unskipped = swipeQueue.filter((i) => !skippedIds.includes(i.id));
-    return unskipped.length > 0 ? unskipped[0] : swipeQueue[0];
+    return unskipped[0] || null;
   }, [swipeQueue, skippedIds]);
 
   const handleSwipeRate = async (reactionId) => {
@@ -1509,8 +1694,12 @@ export default function App() {
         setCatalog((prev) => prev.map((x) => (x.id === item.id ? { ...x, ...updates } : x)));
       }
       const r = REACTION_MAP[reactionId];
-      notify(`${r.emoji} "${item.titre}" calibré (${r.label}) !`);
-    } catch {}
+      notify(`${r.emoji} Avis enregistré pour « ${item.titre} » : ${r.label}.`);
+    } catch (err) {
+      console.error('Unable to save film rating:', err);
+      notify('Impossible d’enregistrer cet avis. Réessaie.');
+      return;
+    }
     setSwipeStep('ask');
   };
 
@@ -1818,24 +2007,15 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                 <h1 className="text-2xl font-black tracking-tight text-[#2B2620] sm:text-[26px]">
                   Bebs <span className="text-[#C85A32]">Family</span>
                 </h1>
-                <a
-                  href="https://bebs-cine-family.vercel.app"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="rounded-full border border-[#E8DFD3] bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#7A7167] hover:border-[#C85A32] hover:text-[#C85A32]"
-                >
-                  bebs-cine-family.vercel.app
-                </a>
                 <span className="rounded-full border border-[#3D6B52]/30 bg-[#3D6B52]/10 px-2.5 py-0.5 text-[11px] font-extrabold text-[#3D6B52]">
-                  {catalog.length} titres • {profileEngine.watchedCount} calibrés
+                  {catalog.length} titres • {profileEngine.watchedCount} vus
                 </span>
               </div>
               <p className="mt-0.5 text-xs text-[#7A7167]">
-                Le salon cinéma de <strong>Malo & Momo</strong> • Synchronisé en temps réel pour vos soirées.
+                Le salon cinéma de <strong>Malo & Momo</strong>
               </p>
             </div>
 
-            {/* Indicateur API TMDB Connectée + Aspiration */}
             <div className="flex flex-wrap items-center gap-2">
               <button
                 onClick={() => handleMassImportFromTmdb()}
@@ -1845,12 +2025,14 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                 {isMassImportingTmdb ? (
                   <>
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    Chargement TMDB...
+                    {importProgress?.total
+                      ? `Vérification ${importProgress.done}/${importProgress.total}`
+                      : 'Recherche...'}
                   </>
                 ) : (
                   <>
                     <Zap className="h-3.5 w-3.5" />
-                    + Pépites TMDB FR
+                    Ajouter des films
                   </>
                 )}
               </button>
@@ -1860,10 +2042,9 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                   setTmdbKeyInput(tmdbApiKey);
                   setShowTmdbModal(true);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#3D6B52]/40 bg-[#3D6B52]/10 px-3 py-2 text-xs font-extrabold text-[#3D6B52] transition hover:bg-[#3D6B52]/20"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#E8DFD3] bg-white px-3 py-2 text-xs font-extrabold text-[#5C544B] transition hover:border-[#C85A32]"
               >
-                <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                <span>API TMDB Connectée</span>
+                <span>Réglages</span>
               </button>
 
               <button
@@ -1910,14 +2091,14 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                       : 'border-[#E8DFD3] bg-[#FAF6F0] text-[#5C544B] hover:border-[#C85A32]'
                   }`}
                 >
-                  {onlyMyPlatforms ? '✓ Uniquement mes plateformes' : 'Filtrer sur mes abos'}
+                  {onlyMyPlatforms ? '✓ Mes abonnements seulement' : 'Voir mes abonnements'}
                 </button>
               </div>
 
               {/* Ligne 2 : EXCLURE CE QUI NOUS SAOULE CE SOIR */}
               <div className="flex flex-wrap items-center gap-1.5 border-t border-[#F0E9DF] pt-2">
                 <span className="mr-1 text-[10px] font-black uppercase tracking-wider text-[#7A7167]">
-                  EXCLURE CE QUI NOUS SAOULE CE SOIR :
+                  À éviter ce soir :
                 </span>
                 {EXCLUSION_TAGS.map((tag) => {
                   const excluded = excludedTags.includes(tag.id);
@@ -1943,10 +2124,10 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
           {/* NAVIGATION 4 ONGLETS PILULES */}
           <nav className="mt-3 flex gap-2 overflow-x-auto pb-0.5 no-scrollbar">
             {[
-              { id: 'quiz', label: '🧭 Quiz du Soir (Top 5 API)', count: null },
-              { id: 'catalogue', label: '🎬 Explorer & Catalogue', count: catalogueList.length },
-              { id: 'calibrate', label: '⚡ Calibration 1-Clic', count: swipeQueue.length },
-              { id: 'dna_deploy', label: '🧬 Notre ADN & Déployer ZIP', count: null }
+              { id: 'quiz', label: '🍿 Choisir ce soir', count: null },
+              { id: 'catalogue', label: '🎬 Ma liste', count: catalogueList.length },
+              { id: 'calibrate', label: '💬 Donner mon avis', count: swipeQueue.length },
+              { id: 'dna_deploy', label: 'Profil', count: null }
             ].map((tab) => {
               const active = activeTab === tab.id;
               return (
@@ -1987,82 +2168,82 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
           const QUIZ_STEPS = [
             {
               key: 'format',
-              title: '1. On part sur quel format ce soir ?',
-              subtitle: 'Un bon film bouclé en une soirée ou une série addictive à dévorer ?',
+              title: 'Quel format préférez-vous ?',
+              subtitle: 'Un film complet ou une série à commencer ?',
               options: [
-                { value: 'movie', emoji: '🎬', label: 'Un Film', desc: 'Une histoire complète ce soir' },
-                { value: 'tv', emoji: '📺', label: 'Une Série', desc: 'Épisodes courts & rebondissements' },
-                { value: 'ALL', emoji: '🤷‍♂️', label: 'Peu importe', desc: 'Les deux nous vont très bien' }
+                { value: 'movie', emoji: '🎬', label: 'Un film', desc: 'Une histoire complète en une soirée' },
+                { value: 'tv', emoji: '📺', label: 'Une série', desc: 'Un épisode ou plus' },
+                { value: 'ALL', emoji: '🍿', label: 'Les deux conviennent', desc: 'Proposez films et séries' }
               ]
             },
             {
               key: 'style',
-              title: '2. Prise de vue réelle ou animation ?',
-              subtitle: 'Pour filtrer instantanément les dessins animés ou au contraire les privilégier.',
+              title: 'Quel type d’image souhaitez-vous ?',
+              subtitle: 'Avec des acteurs ou en animation ?',
               options: [
-                { value: 'live', emoji: '🎥', label: 'Prise de vue réelle', desc: 'Vrais acteurs (Live-action)' },
-                { value: 'animation', emoji: '🎨', label: 'Animation / Dessin animé', desc: 'Pixar, Ghibli, animation adulte...' },
-                { value: 'ALL', emoji: '🤷‍♂️', label: 'Peu importe', desc: 'Tout est permis' }
+                { value: 'live', emoji: '🎥', label: 'Avec des acteurs', desc: 'Films et séries en prises de vue réelles' },
+                { value: 'animation', emoji: '🎨', label: 'En animation', desc: 'Animation pour tous les âges' },
+                { value: 'ALL', emoji: '🍿', label: 'Les deux conviennent', desc: 'Pas de préférence' }
               ]
             },
             {
               key: 'language',
-              title: '3. Quelle langue / ambiance culturelle ?',
-              subtitle: 'Interroge directement la langue originale sur toute la base TMDB.',
+              title: 'Quelle langue préférez-vous ?',
+              subtitle: 'Selon la langue d’origine du film ou de la série.',
               options: [
-                { value: 'fr', emoji: '🇫🇷', label: 'Français', desc: 'Cinéma & séries francophones' },
-                { value: 'en', emoji: '🇺🇸', label: 'Anglais / US-UK', desc: 'Productions internationales anglophones' },
-                { value: 'ALL', emoji: '🌍', label: 'Tout le catalogue', desc: 'Toutes les origines du monde' }
+                { value: 'fr', emoji: '🇫🇷', label: 'Français', desc: 'Œuvres francophones' },
+                { value: 'en', emoji: '🇬🇧', label: 'Anglais', desc: 'Œuvres anglophones' },
+                { value: 'ALL', emoji: '🌍', label: 'Toutes les langues', desc: 'Pas de préférence' }
               ]
             },
             {
               key: 'mood',
-              title: '4. Quel est le mood principal du soir ?',
-              subtitle: 'Choisissez l’émotion dominante recherchée par Malo & Momo.',
+              title: 'Quelle émotion recherchez-vous ?',
+              subtitle: 'Choisissez ce qui vous ferait plaisir ce soir.',
               options: [
-                { value: 'comedy', emoji: '😂', label: 'Comédie & Rires', desc: 'Humour de bande, dialogues qui fusent' },
-                { value: 'emotion', emoji: '❤️', label: 'Émotion & Relations', desc: 'Famille, amitié, sincérité' },
-                { value: 'thriller', emoji: '⚡', label: 'Thriller & Suspense', desc: 'Tension, braquage, enquête' },
-                { value: 'scifi', emoji: '✨', label: 'Aventure & SF', desc: 'Évasion totale & grands voyages' }
+                { value: 'comedy', emoji: '😂', label: 'Je veux rire', desc: 'Comédie et humour' },
+                { value: 'emotion', emoji: '❤️', label: 'Je veux de l’émotion', desc: 'Famille, amitié et belles histoires' },
+                { value: 'thriller', emoji: '⚡', label: 'Je veux du suspense', desc: 'Enquête, tension et rebondissements' },
+                { value: 'scifi', emoji: '✨', label: 'Je veux m’évader', desc: 'Aventure et imaginaire' }
               ]
             },
             {
               key: 'pace',
-              title: '5. Quel rythme vous voulez ?',
-              subtitle: 'Pour éviter les démarrages trop mous façon Mascarade.',
+              title: 'Quel rythme vous convient ?',
+              subtitle: 'Choisissez le rythme que vous souhaitez pour ce soir.',
               options: [
-                { value: 'fast', emoji: '🚀', label: 'Nerveux dès le début', desc: 'Zéro temps mort dès les 5 premières minutes' },
-                { value: 'sunny', emoji: '☀️', label: 'Fluide & solaire', desc: 'Agréable, rythmé et lumineux' },
-                { value: 'slow_ok', emoji: '🛋️', label: 'Posé accepté', desc: 'On a le temps de se laisser porter' }
+                { value: 'fast', emoji: '🚀', label: 'Dynamique', desc: 'Une histoire qui démarre vite' },
+                { value: 'sunny', emoji: '☀️', label: 'Fluide', desc: 'Un rythme agréable et régulier' },
+                { value: 'slow_ok', emoji: '🛋️', label: 'Calme', desc: 'Une histoire qui prend son temps' }
               ]
             },
             {
               key: 'energy',
-              title: '6. Quelle énergie émotionnelle ?',
-              subtitle: 'Le filtre spécial pour combler à la fois Malo et Momo.',
+              title: 'Quel ton recherchez-vous ?',
+              subtitle: 'L’ambiance générale qui vous ferait du bien.',
               options: [
-                { value: 'feelgood', emoji: '🧸', label: 'Doudou Feel-good', desc: 'Zéro prise de tête, on ressort le sourire' },
-                { value: 'human_drama', emoji: '🎭', label: 'Drame humain touchant', desc: 'Façon Les Petits Mouchoirs ou En fanfare' },
-                { value: 'mindbending', emoji: '🤯', label: 'Qui retourne le cerveau', desc: 'Twists, intrigue maline et suspense' }
+                { value: 'feelgood', emoji: '🧸', label: 'Léger et positif', desc: 'Une histoire réconfortante' },
+                { value: 'human_drama', emoji: '🎭', label: 'Une histoire humaine', desc: 'Des émotions et des relations fortes' },
+                { value: 'mindbending', emoji: '🤯', label: 'Une intrigue surprenante', desc: 'Des mystères et des rebondissements' }
               ]
             },
             {
               key: 'duration',
-              title: '7. Une limite de durée max pour ce soir ?',
-              subtitle: 'Idéal si vous lancez le film un peu tard.',
+              title: 'Quelle durée maximum vous convient ?',
+              subtitle: 'Une estimation pour les films ; les séries sont proposées selon leur format.',
               options: [
-                { value: 'short', emoji: '⏱️', label: '< 1h45', desc: 'Idéal en semaine' },
-                { value: 'medium', emoji: '⏳', label: '< 2h15', desc: 'Format cinéma standard' },
-                { value: 'ALL', emoji: '🍿', label: 'Peu importe', desc: 'Même 2h40 si c’est une pépite' }
+                { value: 'short', emoji: '⏱️', label: 'Moins de 1 h 45', desc: 'Un format court' },
+                { value: 'medium', emoji: '⏳', label: 'Moins de 2 h 15', desc: 'Une durée intermédiaire' },
+                { value: 'ALL', emoji: '🍿', label: 'Pas de limite', desc: 'Toutes les durées' }
               ]
             },
             {
               key: 'availability',
-              title: '8. Où voulez-vous regarder ?',
-              subtitle: `Vos plateformes cochées : ${myPlatforms.length > 0 ? myPlatforms.join(', ') : 'Aucune'}.`,
+              title: 'Où souhaitez-vous le regarder ?',
+              subtitle: `Les disponibilités sont vérifiées en France. Vos abonnements : ${myPlatforms.length > 0 ? myPlatforms.join(', ') : 'aucun'}.`,
               options: [
-                { value: 'my_platforms', emoji: '📺', label: 'Mes plateformes', desc: 'Filtré sur vos abonnements actifs' },
-                { value: 'ALL', emoji: '🌐', label: 'Tout le catalogue', desc: 'Inclut aussi location VOD / Cinéma' }
+                { value: 'my_platforms', emoji: '📺', label: 'Mes abonnements', desc: 'Avec les offres gratuites aussi' },
+                { value: 'ALL', emoji: '🌍', label: 'Toutes les offres', desc: 'Abonnement ou gratuit, sans location ni achat à l’unité' }
               ]
             }
           ];
@@ -2106,6 +2287,15 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                 const providerIds = STREAMING_PLATFORMS.filter((p) => myPlatforms.includes(p.id))
                   .map((p) => p.tmdbId)
                   .join('|');
+                const offerSearches =
+                  answersToUse.availability === 'my_platforms'
+                    ? [
+                        ...(providerIds ? [{ monetization: 'flatrate', providers: providerIds }] : []),
+                        { monetization: 'free|ads', providers: '' }
+                      ]
+                    : [{ monetization: 'flatrate|free|ads', providers: '' }];
+                const searchedIds = new Set(seenTmdbIds);
+                const searchedTitles = new Set(seenTitles);
 
                 const genreMap = {
                   comedy: '35',
@@ -2115,61 +2305,80 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                 };
 
                 for (const mType of mediaTypes) {
-                  const params = new URLSearchParams({
-                    api_key: tmdbApiKey,
-                    language: 'fr-FR',
-                    watch_region: 'FR',
-                    sort_by: 'popularity.desc',
-                    'vote_count.gte': mType === 'movie' ? '80' : '40',
-                    page: String(pageNum)
-                  });
+                  for (const offerSearch of offerSearches) {
+                    const params = new URLSearchParams({
+                      api_key: tmdbApiKey,
+                      language: 'fr-FR',
+                      watch_region: 'FR',
+                      sort_by: 'popularity.desc',
+                      'vote_count.gte': mType === 'movie' ? '80' : '40',
+                      page: String(pageNum)
+                    });
 
-                  if (answersToUse.language !== 'ALL') {
-                    params.set('with_original_language', answersToUse.language);
-                  }
-                  if (answersToUse.style === 'animation') {
-                    params.set('with_genres', `16,${genreMap[answersToUse.mood] || '35'}`);
-                  } else {
-                    params.set('with_genres', genreMap[answersToUse.mood] || '35');
-                    if (answersToUse.style === 'live') {
-                      params.set('without_genres', '16');
+                    if (answersToUse.language !== 'ALL') {
+                      params.set('with_original_language', answersToUse.language);
                     }
-                  }
-                  if (mType === 'movie' && answersToUse.duration === 'short') {
-                    params.set('with_runtime.lte', '105');
-                  } else if (mType === 'movie' && answersToUse.duration === 'medium') {
-                    params.set('with_runtime.lte', '135');
-                  }
-                  if (answersToUse.availability === 'my_platforms' && providerIds) {
-                    params.set('with_watch_providers', providerIds);
-                    params.set('with_watch_monetization_types', 'flatrate');
-                  }
+                    if (answersToUse.style === 'animation') {
+                      params.set('with_genres', `16,${genreMap[answersToUse.mood] || '35'}`);
+                    } else {
+                      params.set('with_genres', genreMap[answersToUse.mood] || '35');
+                      if (answersToUse.style === 'live') {
+                        params.set('without_genres', '16');
+                      }
+                    }
+                    if (mType === 'movie' && answersToUse.duration === 'short') {
+                      params.set('with_runtime.lte', '105');
+                    } else if (mType === 'movie' && answersToUse.duration === 'medium') {
+                      params.set('with_runtime.lte', '135');
+                    }
+                    params.set('with_watch_monetization_types', offerSearch.monetization);
+                    if (offerSearch.providers) params.set('with_watch_providers', offerSearch.providers);
 
-                  const res = await fetch(`https://api.themoviedb.org/3/discover/${mType}?${params.toString()}`);
-                  const data = await res.json();
-                  const hits = (data.results || []).slice(0, 8);
+                    const res = await fetch(`https://api.themoviedb.org/3/discover/${mType}?${params.toString()}`);
+                    if (!res.ok) throw new Error(`TMDB discovery failed (${res.status})`);
+                    const data = await res.json();
+                    const hits = (data.results || []).slice(0, 8);
 
-                  for (const h of hits) {
-                    const keyId = `${mType}-${h.id}`;
-                    const rawTitle = (mType === 'movie' ? h.title : h.name || '').toLowerCase().trim();
-                    if (seenTmdbIds.has(keyId) || seenTitles.has(rawTitle)) continue;
+                    for (const h of hits) {
+                      const keyId = `${mType}-${h.id}`;
+                      const rawTitle = (mType === 'movie' ? h.title : h.name || '').toLowerCase().trim();
+                      if (searchedIds.has(keyId) || searchedTitles.has(rawTitle)) continue;
 
-                    const full = await fetchFullTmdbItem(h.id, mType, tmdbApiKey);
-                    if (!full) continue;
-                    if (seenTitles.has(full.titre.toLowerCase().trim())) continue;
+                      const full = await fetchFullTmdbItem(h.id, mType, tmdbApiKey);
+                      if (!full || !hasNoCostOffer(full)) continue;
+                      const hasMySubscription = (full.disponibilite.included || []).some((provider) =>
+                        myPlatforms.some(
+                          (myPlatform) => normalizePlatformName(provider.name).toLowerCase() === myPlatform.toLowerCase()
+                        )
+                      );
+                      const hasFreeOffer =
+                        (full.disponibilite.free || []).length > 0 ||
+                        (full.disponibilite.ads || []).length > 0;
+                      if (
+                        answersToUse.availability === 'my_platforms' &&
+                        myPlatforms.length > 0 &&
+                        !hasMySubscription &&
+                        !hasFreeOffer
+                      ) continue;
 
-                    const computed = profileEngine.computeItemMatch(full);
-                    const enriched = {
-                      ...full,
-                      id: `tmdb-${mType}-${h.id}`,
-                      statut: 'pas_vu',
-                      noteMalo: null,
-                      noteMomo: null,
-                      commentaire: '',
-                      scores: computed
-                    };
-                    enriched.quizScore = scoreQuizCandidate(enriched);
-                    candidates.push(enriched);
+                      const fullTitle = full.titre.toLowerCase().trim();
+                      if (searchedTitles.has(fullTitle)) continue;
+                      const computed = profileEngine.computeItemMatch(full);
+                      const enriched = {
+                        ...full,
+                        id: `tmdb-${mType}-${h.id}`,
+                        statut: 'pas_vu',
+                        noteMalo: null,
+                        noteMomo: null,
+                        commentaire: '',
+                        scores: computed
+                      };
+                      enriched.quizScore = scoreQuizCandidate(enriched);
+                      candidates.push(enriched);
+                      searchedIds.add(keyId);
+                      searchedTitles.add(rawTitle);
+                      searchedTitles.add(fullTitle);
+                    }
                   }
                 }
               } catch (err) {
@@ -2190,11 +2399,17 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                 if (answersToUse.language === 'en' && gStr.includes('française')) return false;
                 if (answersToUse.duration === 'short' && item.type === 'Film' && item.dureeMin > 105) return false;
                 if (answersToUse.duration === 'medium' && item.type === 'Film' && item.dureeMin > 135) return false;
+                if (!hasNoCostOffer(item)) return false;
                 if (answersToUse.availability === 'my_platforms' && myPlatforms.length > 0) {
-                  const hasPlat = (item.plateformes || []).some((p) =>
-                    myPlatforms.some((mp) => mp.toLowerCase() === p.toLowerCase())
+                  const hasMySubscription = (item.disponibilite.included || []).some((provider) =>
+                    myPlatforms.some(
+                      (myPlatform) => normalizePlatformName(provider.name).toLowerCase() === myPlatform.toLowerCase()
+                    )
                   );
-                  if (!hasPlat) return false;
+                  const hasFreeOffer =
+                    (item.disponibilite.free || []).length > 0 ||
+                    (item.disponibilite.ads || []).length > 0;
+                  if (!hasMySubscription && !hasFreeOffer) return false;
                 }
                 if (answersToUse.pace === 'fast' && item.da?.rythme <= 2) return false;
                 return true;
@@ -2240,8 +2455,8 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
             const toSave = {
               ...item,
               statut: markSeen ? 'vu' : 'pas_vu',
-              noteMalo: markSeen ? 'trop_bien' : null,
-              noteMomo: markSeen ? 'trop_bien' : null
+              noteMalo: null,
+              noteMomo: null
             };
             delete toSave.quizScore;
             delete toSave.scores;
@@ -2270,9 +2485,9 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                   <div className="flex items-center justify-between text-xs font-extrabold text-[#7A7167]">
                     <span className="inline-flex items-center gap-1.5 text-[#C85A32]">
                       <Compass className="h-4 w-4" />
-                      Quiz du Soir • Étape {quizStep + 1} sur {QUIZ_STEPS.length}
+                      Choisir pour ce soir • {quizStep + 1}/{QUIZ_STEPS.length}
                     </span>
-                    <span className="text-[#3D6B52]">🌐 Connecté à l'API TMDB</span>
+                    <span className="text-[#3D6B52]">Des idées adaptées à vos avis</span>
                   </div>
                   <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-[#F5EFE6]">
                     <div
@@ -2326,13 +2541,6 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                       ← Étape précédente
                     </button>
 
-                    <button
-                      onClick={() => runTop5Query(quizAnswers, 1)}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#3D6B52] px-4 py-2 text-xs font-extrabold text-white shadow-2xs hover:bg-[#315742]"
-                    >
-                      <Sparkles className="h-3.5 w-3.5" />
-                      Générer notre Top 5 maintenant
-                    </button>
                   </div>
                 </section>
               ) : (
@@ -2340,10 +2548,10 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                   <div className="flex flex-col justify-between gap-3 rounded-3xl border border-[#E8DFD3] bg-white p-5 shadow-2xs sm:flex-row sm:items-center">
                     <div>
                       <span className="text-[11px] font-black uppercase tracking-wider text-[#3D6B52]">
-                        ✨ Podium Top 5 sur mesure (Déjà vus exclus)
+                        ✨ Des idées pour votre soirée
                       </span>
                       <h2 className="mt-0.5 text-xl font-black text-[#2B2620]">
-                        Votre sélection Bebs Family pour ce soir
+                        À découvrir ce soir
                       </h2>
                     </div>
 
@@ -2372,7 +2580,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                     <div className="flex flex-col items-center justify-center rounded-3xl border border-[#E8DFD3] bg-white p-14">
                       <Loader2 className="h-9 w-9 animate-spin text-[#C85A32]" />
                       <p className="mt-3 text-sm font-extrabold text-[#2B2620]">
-                        Recherche de votre Top 5 idéal sur TMDB...
+                        Recherche de films et séries qui vous correspondent...
                       </p>
                     </div>
                   ) : quizResults.length > 0 ? (
@@ -2405,8 +2613,8 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                                     {idx === 0 ? '🏆 #1 Coup de Cœur du Soir' : `#${idx + 1} Recommandation`}
                                   </span>
 
-                                  <span className="rounded-xl bg-[#3D6B52]/15 px-2.5 py-1 text-xs font-black text-[#3D6B52]">
-                                    {item.quizScore}% affinité Malo & Momo
+                                  <span className="rounded-xl bg-[#3D6B52]/10 px-2.5 py-1 text-xs font-bold text-[#315742]">
+                                    Recommandé pour vous
                                   </span>
                                 </div>
 
@@ -2420,10 +2628,8 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                                   {item.type} • {item.annee} • {item.duree} • Réal. {item.realisateur}
                                 </p>
 
-                                <div className="mt-2.5 flex flex-wrap gap-1.5">
-                                  {(item.plateformes || []).map((p) => (
-                                    <PlatformPill key={p} name={p} />
-                                  ))}
+                                <div className="mt-2.5">
+                                  <AvailabilitySummary item={item} />
                                 </div>
 
                                 <p className="mt-3 line-clamp-3 text-xs leading-relaxed text-[#5C544B]">
@@ -2436,7 +2642,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                                   onClick={() => openDetailModal(item)}
                                   className="rounded-xl bg-[#C85A32] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#b24d29]"
                                 >
-                                  Fiche & Bande-annonce
+                                  En savoir plus
                                 </button>
                                 <button
                                   onClick={() => handleSaveQuizPickToCatalog(item, false)}
@@ -2448,7 +2654,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                                   onClick={() => handleSaveQuizPickToCatalog(item, true)}
                                   className="rounded-xl border border-[#3D6B52]/30 bg-[#3D6B52]/10 px-3.5 py-2 text-xs font-extrabold text-[#3D6B52] hover:bg-[#3D6B52]/20"
                                 >
-                                  ✓ Déjà vu ! Noter
+                                  Déjà vu ? Donner mon avis
                                 </button>
                               </div>
                             </div>
@@ -2459,7 +2665,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                   ) : (
                     <div className="rounded-3xl border border-[#E8DFD3] bg-white p-10 text-center">
                       <p className="text-sm font-bold text-[#5C544B]">
-                        Aucun titre inédit trouvé avec cette combinaison exacte. Essaie « Tout le catalogue » sur la langue ou les plateformes !
+                        Aucune idée trouvée pour ces choix. Essayez une autre ambiance ou vérifiez vos abonnements dans les filtres.
                       </p>
                     </div>
                   )}
@@ -2482,7 +2688,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Rechercher dans Bebs Family ou sur tout TMDB..."
+                    placeholder="Rechercher un film, une série ou un acteur..."
                     className="w-full rounded-2xl border border-[#E8DFD3] bg-[#FAF6F0] py-2.5 pl-10 pr-4 text-xs font-semibold text-[#2B2620] placeholder-[#7A7167] focus:border-[#C85A32] focus:bg-white focus:outline-none sm:text-sm"
                   />
                 </div>
@@ -2493,10 +2699,10 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                     onChange={(e) => setStatusFilter(e.target.value)}
                     className="w-full rounded-2xl border border-[#E8DFD3] bg-[#FAF6F0] px-3.5 py-2.5 text-xs font-bold text-[#2B2620] focus:border-[#C85A32] focus:outline-none"
                   >
-                    <option value="ALL">STATUT : Tous ({catalog.length})</option>
+                    <option value="ALL">Tout le catalogue ({catalog.length})</option>
                     <option value="pas_vu">À voir ({catalog.length - profileEngine.watchedCount})</option>
                     <option value="vu">Déjà vus ({profileEngine.watchedCount})</option>
-                    <option value="coups_de_coeur">🤩 Coups de cœur</option>
+                    <option value="coups_de_coeur">🤩 Nos préférés</option>
                   </select>
                 </div>
 
@@ -2506,20 +2712,20 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                     onChange={(e) => setSortBy(e.target.value)}
                     className="w-full rounded-2xl border border-[#E8DFD3] bg-[#FAF6F0] px-3.5 py-2.5 text-xs font-bold text-[#2B2620] focus:border-[#C85A32] focus:outline-none"
                   >
-                    <option value="match">TRIER : Match Malo & Momo</option>
-                    <option value="unseen">TRIER : Non vus d'abord</option>
-                    <option value="popularity">TRIER : Popularité TMDB</option>
+                    <option value="match">Nos meilleures idées</option>
+                    <option value="unseen">Pas encore vus d’abord</option>
+                    <option value="popularity">Les mieux notés</option>
                   </select>
                 </div>
               </div>
             </section>
 
-            {/* RÉSULTATS EN DIRECT DE L'API TMDB */}
+            {/* Recherche dans le catalogue complet */}
             {tmdbApiKey && searchQuery.trim().length >= 2 && (
               <section className="rounded-3xl border border-[#3D6B52]/40 bg-white p-5 shadow-2xs">
                 <div className="mb-3 flex items-center justify-between">
                   <span className="text-xs font-black uppercase tracking-wider text-[#3D6B52]">
-                    Résultats en direct depuis l'API officielle TMDB
+                    Résultats de recherche
                   </span>
                   {isSearchingTmdb && <Loader2 className="h-4 w-4 animate-spin text-[#3D6B52]" />}
                 </div>
@@ -2582,7 +2788,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                   </div>
                 ) : (
                   !isSearchingTmdb && (
-                    <p className="text-xs text-[#7A7167]">Aucun résultat TMDB trouvé.</p>
+                    <p className="text-xs text-[#7A7167]">Aucun titre trouvé.</p>
                   )
                 )}
               </section>
@@ -2609,8 +2815,8 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                         >
                           {item.statut === 'vu' ? 'Déjà vu' : 'À voir'}
                         </span>
-                        <span className="text-xs font-black text-[#3D6B52]">
-                          {item.scores.matchTotal}% match
+                        <span className="text-xs font-bold text-[#3D6B52]">
+                          Selon vos avis
                         </span>
                       </div>
 
@@ -2621,10 +2827,8 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                         {item.type} • {item.annee} • {item.duree}
                       </p>
 
-                      <div className="mt-2 flex flex-wrap gap-1">
-                        {(item.plateformes || []).map((p) => (
-                          <PlatformPill key={p} name={p} />
-                        ))}
+                      <div className="mt-2">
+                        <AvailabilitySummary item={item} compact />
                       </div>
                     </div>
                   </div>
@@ -2637,7 +2841,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                       </div>
                     ) : (
                       <span className="text-[11px] font-bold text-[#7A7167] group-hover:text-[#C85A32]">
-                        Cliquer pour voir la fiche & voter →
+                        Ouvrir la fiche →
                       </span>
                     )}
                   </div>
@@ -2654,7 +2858,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
           <div className="mx-auto max-w-2xl space-y-5">
             <div className="flex flex-col justify-between gap-3 rounded-3xl border border-[#E8DFD3] bg-white p-4 shadow-2xs sm:flex-row sm:items-center">
               <span className="text-xs font-black uppercase tracking-wider text-[#7A7167]">
-                Qui calibre son profil ?
+                Qui donne son avis ?
               </span>
               <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-[#FAF6F0] p-1">
                 {[
@@ -2670,6 +2874,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                       onClick={() => {
                         setVoterMode(v.id);
                         setSwipeStep('ask');
+                        setSkippedIds([]);
                       }}
                       className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-extrabold transition ${
                         active
@@ -2694,8 +2899,8 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                     <span className="text-xs font-bold text-[#7A7167]">
                       {currentSwipeCard.type} • {currentSwipeCard.annee} • {currentSwipeCard.duree}
                     </span>
-                    <span className="rounded-xl bg-[#3D6B52]/15 px-3 py-1 text-xs font-black text-[#3D6B52]">
-                      Affinité estimée : {currentSwipeCard.scores.matchTotal}%
+                    <span className="rounded-xl bg-[#3D6B52]/10 px-3 py-1 text-xs font-bold text-[#315742]">
+                    Selon vos avis
                     </span>
                   </div>
 
@@ -2703,10 +2908,8 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                     {currentSwipeCard.titre}
                   </h2>
 
-                  <div className="mt-2.5 flex flex-wrap gap-1.5">
-                    {(currentSwipeCard.plateformes || []).map((p) => (
-                      <PlatformPill key={p} name={p} />
-                    ))}
+                  <div className="mt-2.5">
+                    <AvailabilitySummary item={currentSwipeCard} />
                   </div>
 
                   <p className="mt-4 rounded-2xl border border-[#F0E9DF] bg-[#FAF6F0] p-4 text-sm leading-relaxed text-[#5C544B]">
@@ -2718,14 +2921,12 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <button
                           onClick={() => {
-                            setSkippedIds((prev) =>
-                              prev.length + 1 >= swipeQueue.length ? [currentSwipeCard.id] : [...prev, currentSwipeCard.id]
-                            );
+                            setSkippedIds((prev) => [...prev, currentSwipeCard.id]);
                           }}
                           className="flex items-center justify-center gap-2 rounded-2xl border border-[#E8DFD3] bg-[#FAF6F0] px-5 py-4 text-sm font-extrabold text-[#2B2620] transition hover:border-[#C85A32]"
                         >
                           <ArrowRight className="h-5 w-5 text-[#7A7167]" />
-                          Pas vu (Garder À voir)
+                          Pas encore vu
                         </button>
 
                         <button
@@ -2733,14 +2934,14 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                           className="flex items-center justify-center gap-2 rounded-2xl bg-[#C85A32] px-5 py-4 text-sm font-extrabold text-white shadow-md transition hover:bg-[#b24d29]"
                         >
                           <CheckCircle2 className="h-5 w-5" />
-                          Déjà vu ! Noter en 1 clic
+                          Déjà vu
                         </button>
                       </div>
                     ) : (
                       <div className="space-y-3">
                         <div className="flex items-center justify-between">
                           <span className="text-xs font-black uppercase tracking-wider text-[#C85A32]">
-                            Votre verdict ({voterMode === 'both' ? 'Malo & Momo' : voterMode === 'malo' ? 'Malo' : 'Momo'}) :
+                            Vous avez aimé comment ?
                           </span>
                           <button
                             onClick={() => setSwipeStep('ask')}
@@ -2770,12 +2971,24 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
             ) : (
               <div className="rounded-3xl border border-[#E8DFD3] bg-white p-10 text-center">
                 <Sparkles className="mx-auto h-10 w-10 text-[#C85A32]" />
-                <h3 className="mt-3 text-lg font-black text-[#2B2620]">
-                  Tout le catalogue actuel est calibré !
-                </h3>
-                <p className="mt-1 text-xs text-[#7A7167]">
-                  Clique sur « + Pépites TMDB FR » en haut pour charger de nouveaux films avec leurs affiches HD.
-                </p>
+                {swipeQueue.length > 0 ? (
+                  <>
+                    <h3 className="mt-3 text-lg font-black text-[#2B2620]">Vous avez vu toutes les cartes pour le moment.</h3>
+                    <button
+                      onClick={() => setSkippedIds([])}
+                      className="mt-4 rounded-xl bg-[#C85A32] px-4 py-2.5 text-xs font-extrabold text-white"
+                    >
+                      Revoir les titres passés
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <h3 className="mt-3 text-lg font-black text-[#2B2620]">Tous les avis sont à jour !</h3>
+                    <p className="mt-1 text-xs text-[#7A7167]">
+                      Ajoutez des titres depuis le bouton en haut pour continuer.
+                    </p>
+                  </>
+                )}
               </div>
             )}
           </div>
@@ -2790,22 +3003,22 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
             <section className="rounded-3xl border border-[#E8DFD3] bg-white p-6 shadow-2xs">
               <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
                 <div>
-                  <span className="text-[11px] font-black uppercase tracking-wider text-[#C85A32]">
-                    🧬 Empreinte Cinéma Bebs Family
-                  </span>
                   <h2 className="text-xl font-black text-[#2B2620]">
-                    Ce que Malo & Momo aiment vraiment
+                    Vos goûts en quelques avis
                   </h2>
+                  <p className="mt-1 text-xs text-[#7A7167]">
+                    Chaque vote affine les prochaines suggestions.
+                  </p>
                 </div>
                 <span className="rounded-full bg-[#FAF6F0] px-3 py-1 text-xs font-extrabold text-[#5C544B] border border-[#E8DFD3]">
-                  Basé sur {profileEngine.watchedCount} films & séries notés
+                  {profileEngine.watchedCount} titres vus
                 </span>
               </div>
 
               <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-3">
                 <div className="rounded-2xl border border-[#F0E9DF] bg-[#FAF6F0] p-4">
                   <div className="text-xs font-black uppercase tracking-wider text-[#3D6B52]">
-                    ❤️ Genres & Vibes adorés
+                    ❤️ Vos genres préférés
                   </div>
                   <div className="mt-2.5 flex flex-wrap gap-1.5">
                     {profileEngine.topGenres.map((g) => (
@@ -2821,24 +3034,32 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
 
                 <div className="rounded-2xl border border-[#F0E9DF] bg-[#FAF6F0] p-4">
                   <div className="text-xs font-black uppercase tracking-wider text-[#C85A32]">
-                    ⚖️ Équilibre Malo vs Momo
+                    ⚖️ Malo & Momo
                   </div>
                   <p className="mt-2 text-xs leading-relaxed text-[#5C544B]">
-                    <strong>Malo</strong> privilégie le rythme nerveux et l'humour de bande (<em>Dix pour cent</em>, <em>Family Business</em>). <strong>Momo</strong> adore l'émotion sincère et les liens familiaux (<em>Les Petits Mouchoirs</em>, <em>Juste une illusion</em>).
+                    Malo aime surtout <strong>{[...profileEngine.rankedGenres].sort((a, b) => b.maloAvg - a.maloAvg)[0]?.genre || 'à découvrir'}</strong>.
+                    {' '}Momo aime surtout <strong>{[...profileEngine.rankedGenres].sort((a, b) => b.momoAvg - a.momoAvg)[0]?.genre || 'à découvrir'}</strong>.
                   </p>
                 </div>
 
                 <div className="rounded-2xl border border-[#F0E9DF] bg-[#FAF6F0] p-4">
                   <div className="text-xs font-black uppercase tracking-wider text-rose-700">
-                    🚫 À éviter absolument
+                    🚫 Moins appréciés
                   </div>
                   <p className="mt-2 text-xs leading-relaxed text-[#5C544B]">
-                    Les films trop lents ou contemplatifs sans action (<em>Mascarade</em>), ainsi que les drames conjugaux plombants.
+                    {profileEngine.avoidGenres.length > 0
+                      ? profileEngine.avoidGenres.map((genre) => genre.genre).join(', ')
+                      : 'Les avis sont encore en train d’affiner vos goûts.'}
                   </p>
                 </div>
               </div>
             </section>
 
+            <details className="rounded-2xl border border-[#E8DFD3] bg-white p-4">
+              <summary className="cursor-pointer text-sm font-extrabold text-[#5C544B]">
+                Sauvegarde et options avancées
+              </summary>
+              <div className="mt-4">
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
               {/* Carte 1 : Télécharger le ZIP complet + Importer/Exporter JSON */}
               <section className="flex flex-col justify-between rounded-3xl border border-[#E8DFD3] bg-white p-6 shadow-2xs">
@@ -2969,6 +3190,8 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                 </ol>
               </section>
             </div>
+              </div>
+            </details>
           </div>
         )}
       </main>
@@ -3026,7 +3249,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                           <span>•</span>
                           <span className="inline-flex items-center gap-1">
                             <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-                            {selectedItem.tmdbVote}/10 TMDB
+                            {selectedItem.tmdbVote}/10 par les spectateurs
                           </span>
                         </>
                       )}
@@ -3065,7 +3288,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
               {isEnrichingModal && (
                 <div className="flex items-center gap-2 text-xs font-bold text-[#3D6B52]">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Chargement de l'affiche HD et des plateformes FR...
+                  Vérification des offres en France...
                 </div>
               )}
 
@@ -3085,49 +3308,30 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-4 rounded-2xl border border-[#E8DFD3] bg-[#FAF6F0] p-4 sm:grid-cols-2">
-                <div>
-                  <span className="block text-[11px] font-black uppercase tracking-wider text-[#7A7167]">
-                    Disponible en France sur
-                  </span>
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {(selectedItem.plateformes || []).map((p) => (
-                      <PlatformPill key={p} name={p} />
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <span className="block text-[11px] font-black uppercase tracking-wider text-[#7A7167]">
-                    Compatibilité Malo & Momo
-                  </span>
-                  <div className="mt-1 flex items-center gap-3">
-                    <span className="text-2xl font-black text-[#3D6B52]">
-                      {selectedItem.scores?.matchTotal || 85}%
-                    </span>
-                    <div className="text-xs font-bold text-[#5C544B]">
-                      <div>Malo : <span className="text-[#C85A32]">{selectedItem.scores?.matchMalo || 85}%</span></div>
-                      <div>Momo : <span className="text-[#3D6B52]">{selectedItem.scores?.matchMomo || 85}%</span></div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
               <div className="rounded-2xl border border-[#E8DFD3] bg-[#FAF6F0] p-4">
-                <h4 className="mb-3 text-xs font-black uppercase tracking-wider text-[#2B2620]">
-                  Grille d'ambiance Bebs Family
-                </h4>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <DaGauge label="⚡ Rythme (vs lent)" value={selectedItem.da?.rythme || 4} barColor="bg-[#C85A32]" />
-                  <DaGauge label="❤️ Émotion & Liens humains" value={selectedItem.da?.emotion || 4} barColor="bg-rose-500" />
-                  <DaGauge label="😂 Humour & Rires" value={selectedItem.da?.humour || 4} barColor="bg-amber-500" />
-                  <DaGauge label="☀️ Effet Doudou / Soleil" value={selectedItem.da?.doudou || 4} barColor="bg-[#3D6B52]" />
+                <div>
+                  <span className="block text-[11px] font-black uppercase tracking-wider text-[#7A7167]">
+                    Disponible en France sans achat à l’unité
+                  </span>
+                  <div className="mt-2">
+                    <AvailabilitySummary item={selectedItem} />
+                  </div>
+                  {selectedItem.disponibilite?.link && (
+                    <a
+                      href={selectedItem.disponibilite.link}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-3 inline-flex rounded-xl bg-[#3D6B52] px-3 py-2 text-xs font-extrabold text-white hover:bg-[#315742]"
+                    >
+                      Voir où le regarder
+                    </a>
+                  )}
                 </div>
               </div>
 
               <div className="space-y-4 rounded-2xl border border-[#C85A32]/30 bg-[#FAF6F0] p-4">
                 <h4 className="text-xs font-black uppercase tracking-wider text-[#C85A32]">
-                  Vos avis (Avis de Malo & Avis de Momo)
+                  Qu’en avez-vous pensé ?
                 </h4>
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -3210,7 +3414,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
               <div className="flex items-center gap-2">
                 <Key className="h-5 w-5 text-[#C85A32]" />
                 <h3 className="text-lg font-black text-[#2B2620]">
-                  Clé API TMDB — Bebs Family
+                  Réglages du catalogue
                 </h3>
               </div>
               <button
@@ -3222,19 +3426,19 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
             </div>
 
             <div className="mt-4 rounded-2xl border border-[#3D6B52]/30 bg-[#3D6B52]/10 p-4 text-xs leading-relaxed text-[#2B2620]">
-              Ta clé API TMDB officielle (<code className="font-bold">6774bdb7...e9dcf</code>) est déjà active par défaut pour <strong>https://bebs-cine-family.vercel.app</strong>.
+              La connexion au catalogue est déjà configurée. Modifiez cette clé uniquement si la recherche de films ne fonctionne plus.
             </div>
 
             <form onSubmit={handleSaveTmdbKey} className="mt-4 space-y-4">
               <div>
                 <label className="mb-1 block text-xs font-extrabold text-[#2B2620]">
-                  Clé API TMDB (v3)
+                  Clé de connexion
                 </label>
                 <input
-                  type="text"
+                  type="password"
                   value={tmdbKeyInput}
                   onChange={(e) => setTmdbKeyInput(e.target.value)}
-                  placeholder="6774bdb74b5ab7f8c7106566902e9dcf"
+                  placeholder="Laisser vide pour garder la clé actuelle"
                   className="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF6F0] px-3.5 py-2.5 text-xs font-semibold text-[#2B2620] focus:border-[#C85A32] focus:bg-white focus:outline-none"
                 />
               </div>
@@ -3251,7 +3455,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                   type="submit"
                   className="flex-1 rounded-xl bg-[#C85A32] py-2.5 text-xs font-extrabold text-white shadow-2xs hover:bg-[#b24d29]"
                 >
-                  Sauvegarder & Actualiser
+                  Enregistrer et actualiser
                 </button>
               </div>
             </form>
