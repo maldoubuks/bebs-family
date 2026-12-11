@@ -1261,6 +1261,7 @@ export default function App() {
   });
   const [swipeStep, setSwipeStep] = useState('ask');
   const [skippedIds, setSkippedIds] = useState([]);
+  const [lastReview, setLastReview] = useState(null);
 
   // Modale Fiche Détaillée façon CinéFamille
   const [selectedItem, setSelectedItem] = useState(null);
@@ -1298,6 +1299,19 @@ export default function App() {
   // A. AUTHENTIFICATION FIREBASE
   // --------------------------------------------------------------------------
   useEffect(() => {
+    // En dev uniquement, ?local=1 lance l'app sans Firebase : tout est lu et
+    // écrit dans ce navigateur, la base partagée n'est jamais touchée.
+    if (import.meta.env.DEV && new URLSearchParams(window.location.search).has('local')) {
+      setOfflineMode(true);
+      try {
+        const cached = localStorage.getItem('bebs_family_catalog_backup');
+        setCatalog(mergeWithInitialCatalog(cached ? JSON.parse(cached) : INITIAL_CATALOG));
+      } catch {
+        setCatalog(mergeWithInitialCatalog(INITIAL_CATALOG));
+      }
+      setLoading(false);
+      return undefined;
+    }
     const initAuth = async () => {
       try {
         if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
@@ -2211,6 +2225,7 @@ export default function App() {
       }
       setSkippedIds((prev) => [...prev, item.id]);
       setSwipeStep('ask');
+      setLastReview(item);
       notify(`« ${item.titre} » marqué pas encore vu.`);
     } catch (err) {
       console.error('Unable to mark film as not seen:', err);
@@ -2246,6 +2261,7 @@ export default function App() {
         await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family', item.id), updates);
       }
       const r = REACTION_MAP[reactionId];
+      setLastReview(item);
       notify(`${r.emoji} Avis enregistré pour « ${item.titre} » : ${r.label}.`);
     } catch (err) {
       console.error('Unable to save film rating:', err);
@@ -2254,6 +2270,37 @@ export default function App() {
       return;
     }
     setSwipeStep('ask');
+  };
+
+  // Annule le dernier avis donné dans « Critiquer » : remet le titre tel qu'il
+  // était avant le clic et le repropose.
+  const handleUndoLastReview = async () => {
+    if (!lastReview) return;
+    const item = lastReview;
+    const restored = {
+      statut: item.statut ?? 'pas_vu',
+      noteMalo: item.noteMalo ?? null,
+      noteMomo: item.noteMomo ?? null,
+      notSeenMaloAt: item.notSeenMaloAt ?? null,
+      notSeenMomoAt: item.notSeenMomoAt ?? null
+    };
+    setCatalog((prev) => {
+      const next = prev.map((entry) => (entry.id === item.id ? { ...entry, ...restored } : entry));
+      saveCatalogBackup(next);
+      return next;
+    });
+    setSkippedIds((prev) => prev.filter((id) => id !== item.id));
+    setSwipeStep('ask');
+    setLastReview(null);
+    try {
+      if (user && !offlineMode) {
+        await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family', item.id), restored);
+      }
+      notify(`↩️ Avis annulé pour « ${item.titre} ».`);
+    } catch (err) {
+      console.error('Unable to undo review:', err);
+      notify('Impossible d’annuler cet avis. Réessaie.');
+    }
   };
 
   // --------------------------------------------------------------------------
@@ -3798,6 +3845,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                         try { localStorage.setItem('bebs_family_voter_mode', v.id); } catch {}
                         setSwipeStep('ask');
                         setSkippedIds([]);
+                        setLastReview(null);
                       }}
                       className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-extrabold transition ${
                         active
@@ -3812,6 +3860,16 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                 })}
               </div>
             </div>
+
+            {lastReview && (
+              <button
+                type="button"
+                onClick={handleUndoLastReview}
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/10 px-4 py-2.5 text-xs font-bold text-white/75 transition hover:border-white/30 hover:text-white"
+              >
+                ↩ Annuler mon avis sur « {lastReview.titre} »
+              </button>
+            )}
 
             {currentSwipeCard ? (
               <div className="overflow-hidden rounded-3xl border border-[#E8DFD3] bg-white shadow-lg">
@@ -3905,8 +3963,35 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                   <>
                     <h3 className="mt-3 text-lg font-black text-[#2B2620]">Tous les avis sont à jour !</h3>
                     <p className="mt-1 text-xs text-[#7A7167]">
-                      Ajoutez des titres depuis le bouton en haut pour continuer.
+                      Plus rien à noter. Place au film du soir.
                     </p>
+                    <div className="mt-5 flex flex-wrap justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNavSection('quiz');
+                          setActiveTab('quiz');
+                        }}
+                        className="rounded-xl bg-[#C85A32] px-4 py-2.5 text-xs font-extrabold text-white hover:bg-[#b24d29]"
+                      >
+                        Choisir pour ce soir
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNavSection('search');
+                          setStatusFilter('ALL');
+                          setCatalogTypeFilter('ALL');
+                          setActiveTab('catalogue');
+                          window.setTimeout(() => {
+                            document.querySelector('[placeholder="Rechercher un film, une série ou un acteur..."]')?.focus();
+                          }, 0);
+                        }}
+                        className="rounded-xl border border-[#E8DFD3] px-4 py-2.5 text-xs font-extrabold text-[#2B2620] hover:border-[#C85A32]"
+                      >
+                        Ajouter un titre déjà vu
+                      </button>
+                    </div>
                   </>
                 )}
               </div>
