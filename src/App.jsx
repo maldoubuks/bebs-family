@@ -25,6 +25,9 @@ import {
   Zap,
   X,
   Play,
+  Plus,
+  ThumbsUp,
+  ChevronDown,
   Loader2,
   Download,
   Upload,
@@ -785,7 +788,7 @@ function getAvailabilityProviders(item) {
   return ['included', 'free', 'ads'].flatMap((category) => availability?.[category] || []);
 }
 
-function ProviderMark({ provider, compact = false, offerLabel, showOffer = true }) {
+function ProviderMark({ provider, compact = false, offerLabel, showOffer = true, showName = true }) {
   const platformName = normalizePlatformName(provider.name);
   const platform = STREAMING_PLATFORMS.find((entry) => entry.id.toLowerCase() === platformName.toLowerCase());
   const logoUrl = provider.logo
@@ -797,8 +800,9 @@ function ProviderMark({ provider, compact = false, offerLabel, showOffer = true 
   return (
     <span
       className={`cinema-provider ${compact ? 'cinema-provider--compact' : ''}`}
-      title={offerLabel ? `${platformName} · ${offerLabel}` : platformName}
-      aria-label={offerLabel ? `${platformName}, ${offerLabel}` : platformName}
+      title={showOffer && offerLabel ? `${platformName} · ${offerLabel}` : platformName}
+      aria-label={showOffer && offerLabel ? `${platformName}, ${offerLabel}` : platformName}
+      role={showName ? undefined : 'img'}
     >
       {logoUrl ? (
         <img src={logoUrl} alt="" loading="lazy" className="cinema-provider__logo" />
@@ -807,13 +811,13 @@ function ProviderMark({ provider, compact = false, offerLabel, showOffer = true 
           {platform?.short || platformName.slice(0, 3)}
         </span>
       )}
-      <span className="cinema-provider__name">{platformName}</span>
+      {showName && <span className="cinema-provider__name">{platformName}</span>}
       {showOffer && offerLabel && <span className="cinema-provider__offer">{offerLabel}</span>}
     </span>
   );
 }
 
-function AvailabilitySummary({ item, compact = false }) {
+function AvailabilitySummary({ item, compact = false, logoOnly = false }) {
   const availability = item?.disponibilite;
   if (!availability?.verified) {
     return <span className="text-[10px] font-semibold text-white/45">Offres à vérifier</span>;
@@ -841,13 +845,15 @@ function AvailabilitySummary({ item, compact = false }) {
   }
 
   return (
-    <div className={`cinema-provider-list ${compact ? 'cinema-provider-list--compact' : ''}`}>
+    <div className={`cinema-provider-list ${compact ? 'cinema-provider-list--compact' : ''} ${logoOnly ? 'cinema-provider-list--logos' : ''}`}>
       {[...uniqueProviders.entries()].map(([key, offer]) => (
         <ProviderMark
           key={key}
           provider={offer.provider}
           compact={compact}
           offerLabel={offer.offerLabel}
+          showName={!logoOnly}
+          showOffer={!logoOnly}
         />
       ))}
     </div>
@@ -992,14 +998,24 @@ function CinemaRail({ title, items, onSelect, dark = false }) {
         style={{ scrollbarWidth: 'none' }}
       >
         {items.map((item) => (
-          <article key={item.id} data-reveal className="cinema-reveal w-[78vw] max-w-[330px] shrink-0 snap-start sm:w-[290px] lg:w-[320px]">
+          <article key={item.id} data-reveal className="cinema-card cinema-reveal w-[78vw] max-w-[330px] shrink-0 snap-start sm:w-[290px] lg:w-[320px]">
             <button
               type="button"
               onClick={() => onSelect(item)}
-              className="group block w-full overflow-hidden rounded-md text-left shadow-lg transition duration-300 hover:-translate-y-1 hover:shadow-2xl focus:outline-none focus:ring-2 focus:ring-[#E50914]"
+                className="cinema-card__poster group block w-full overflow-hidden rounded-md text-left shadow-lg transition duration-300 focus:outline-none focus:ring-2 focus:ring-[#E50914]"
               aria-label={`Ouvrir la fiche de ${item.titre}`}
             >
               <CardPosterVisual item={item} />
+                <span className="cinema-card__hover-panel" aria-hidden="true">
+                  <span className="cinema-card__hover-actions">
+                    <span className="cinema-card__action cinema-card__action--play"><Play className="h-4 w-4 fill-current" /></span>
+                    <span className="cinema-card__action"><Plus className="h-4 w-4" /></span>
+                    <span className="cinema-card__action"><ThumbsUp className="h-4 w-4" /></span>
+                    <span className="cinema-card__action cinema-card__action--more"><ChevronDown className="h-4 w-4" /></span>
+                  </span>
+                  <span className="cinema-card__hover-title">{item.titre}</span>
+                  <span className="cinema-card__hover-meta">{item.type} · {item.annee} · {item.duree}</span>
+                </span>
             </button>
             <button
               type="button"
@@ -1015,7 +1031,7 @@ function CinemaRail({ title, items, onSelect, dark = false }) {
               {item.statut === 'vu' ? ' • Déjà vu' : ''}
             </p>
             <div className="mt-2">
-              <AvailabilitySummary item={item} compact />
+              <AvailabilitySummary item={item} compact logoOnly />
             </div>
           </article>
         ))}
@@ -1088,7 +1104,7 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL' | 'pas_vu' | 'vu' | 'coups_de_coeur'
   const [availabilityFilter, setAvailabilityFilter] = useState('available');
-  const [platformFilter, setPlatformFilter] = useState('ALL');
+  const [platformFilters, setPlatformFilters] = useState([]);
   const [sortBy, setSortBy] = useState('unseen'); // 'match' | 'unseen' | 'popularity'
   const [tmdbSearchResults, setTmdbSearchResults] = useState([]);
   const [isSearchingTmdb, setIsSearchingTmdb] = useState(false);
@@ -1834,8 +1850,8 @@ export default function App() {
         if (availabilityFilter === 'available' && !hasNoCostOffer(item)) return false;
         if (availabilityFilter === 'unchecked' && item.disponibilite?.verified) return false;
         if (
-          platformFilter !== 'ALL' &&
-          !getAvailabilityProviders(item).some((provider) => normalizePlatformName(provider.name) === platformFilter)
+          platformFilters.length > 0 &&
+          !getAvailabilityProviders(item).some((provider) => platformFilters.includes(normalizePlatformName(provider.name)))
         ) return false;
         if (searchQuery.trim()) {
           const q = searchQuery.toLowerCase();
@@ -1857,7 +1873,7 @@ export default function App() {
         }
         return b.scores.matchTotal - a.scores.matchTotal;
       });
-  }, [enrichedCatalog, onlyMyPlatforms, myPlatforms, excludedTags, statusFilter, availabilityFilter, platformFilter, searchQuery, sortBy]);
+  }, [enrichedCatalog, onlyMyPlatforms, myPlatforms, excludedTags, statusFilter, availabilityFilter, platformFilters, searchQuery, sortBy]);
 
   const availablePlatformOptions = useMemo(() => {
     const providers = new Map();
@@ -1882,9 +1898,16 @@ export default function App() {
     const sortedByMatch = (items) => [...items]
       .sort((a, b) => b.scores.matchTotal - a.scores.matchTotal)
       .slice(0, 8);
+    const genreMatch = (keywords) => unseen.filter((item) =>
+      (item.genres || []).some((genre) => keywords.some((keyword) => genre.toLowerCase().includes(keyword)))
+    );
 
     return [
       { title: 'À découvrir', items: sortedByMatch(unseen) },
+      { title: 'Comédies', items: sortedByMatch(genreMatch(['comédie', 'comedy'])) },
+      { title: 'Histoires et émotions', items: sortedByMatch(genreMatch(['drame', 'romance', 'émotion'])) },
+      { title: 'Suspense et enquêtes', items: sortedByMatch(genreMatch(['thriller', 'crime', 'mystère', 'action'])) },
+      { title: 'Aventure et imaginaire', items: sortedByMatch(genreMatch(['aventure', 'science-fiction', 'fantastique', 'animation'])) },
       { title: 'Déjà vus', items: sortedByMatch(availableCatalog.filter((item) => item.statut === 'vu')) }
     ].filter((section) => section.items.length > 0);
   }, [enrichedCatalog, myPlatforms]);
@@ -2459,11 +2482,12 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                     {featuredItem.titre}
                   </h2>
                   <p className="mt-2 text-sm font-semibold text-white/75">
-                    {featuredItem.type} {featuredItem.annee ? `• ${featuredItem.annee}` : ''}
+                    {(featuredItem.genres || []).slice(0, 2).join(' • ')}
+                    {featuredItem.annee ? ` • ${featuredItem.annee}` : ''}
                     {featuredItem.duree ? ` • ${featuredItem.duree}` : ''}
                   </p>
                   <div className="mt-3">
-                    <AvailabilitySummary item={featuredItem} compact />
+                    <AvailabilitySummary item={featuredItem} compact logoOnly />
                   </div>
                   {featuredItem.synopsis && (
                     <p className="mt-3 line-clamp-3 max-w-xl text-sm leading-relaxed text-white/80 sm:text-base">
@@ -2988,7 +3012,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                                 </p>
 
                                 <div className="mt-2.5">
-                                  <AvailabilitySummary item={item} />
+                                  <AvailabilitySummary item={item} compact logoOnly />
                                 </div>
 
                                 <p className="mt-3 line-clamp-3 text-xs leading-relaxed text-[#5C544B]">
@@ -3068,22 +3092,25 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
               <div className="cinema-platform-filters mt-4" aria-label="Filtrer par plateforme">
                 <button
                   type="button"
-                  aria-pressed={platformFilter === 'ALL'}
-                  onClick={() => setPlatformFilter('ALL')}
-                  className={`cinema-platform-filter ${platformFilter === 'ALL' ? 'is-active' : ''}`}
+                  aria-pressed={platformFilters.length === 0}
+                  onClick={() => setPlatformFilters([])}
+                  className={`cinema-platform-filter ${platformFilters.length === 0 ? 'is-active' : ''}`}
                 >
                   Toutes
                 </button>
                 {availablePlatformOptions.map((provider) => {
                   const name = normalizePlatformName(provider.name);
+                  const isSelected = platformFilters.includes(name);
                   return (
                     <button
                       key={name}
                       type="button"
                       aria-label={`Filtrer par ${name}`}
-                      aria-pressed={platformFilter === name}
-                      onClick={() => setPlatformFilter(platformFilter === name ? 'ALL' : name)}
-                      className={`cinema-platform-filter ${platformFilter === name ? 'is-active' : ''}`}
+                      aria-pressed={isSelected}
+                      onClick={() => setPlatformFilters((current) =>
+                        current.includes(name) ? current.filter((platform) => platform !== name) : [...current, name]
+                      )}
+                      className={`cinema-platform-filter ${isSelected ? 'is-active' : ''}`}
                     >
                       <ProviderMark provider={provider} compact showOffer={false} />
                     </button>
@@ -3161,7 +3188,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                                 {r.overview || 'Aucun synopsis disponible.'}
                               </p>
                               <div className="mt-3">
-                                <AvailabilitySummary item={r} compact />
+                                <AvailabilitySummary item={r} compact logoOnly />
                               </div>
                             </div>
                           </div>
@@ -3229,7 +3256,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                       </p>
 
                       <div className="mt-2">
-                        <AvailabilitySummary item={item} compact />
+                        <AvailabilitySummary item={item} compact logoOnly />
                       </div>
                     </div>
                   </div>
@@ -3315,7 +3342,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                   </h2>
 
                   <div className="mt-2.5">
-                    <AvailabilitySummary item={currentSwipeCard} />
+                    <AvailabilitySummary item={currentSwipeCard} compact logoOnly />
                   </div>
 
                   <p className="mt-4 rounded-2xl border border-[#F0E9DF] bg-[#FAF6F0] p-4 text-sm leading-relaxed text-[#5C544B]">

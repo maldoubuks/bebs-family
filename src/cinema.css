@@ -85,6 +85,102 @@ body {
   white-space: nowrap;
 }
 
+.cinema-provider-list--logos {
+  gap: 0.35rem;
+}
+
+.cinema-provider-list--logos .cinema-provider {
+  min-height: 0;
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+
+.cinema-provider-list--logos .cinema-provider__logo,
+.cinema-provider-list--logos .cinema-provider__fallback {
+  width: 28px;
+  height: 28px;
+}
+
+.cinema-card {
+  position: relative;
+  transform-origin: center;
+  transition: transform 220ms ease;
+}
+
+.cinema-card__poster {
+  position: relative;
+}
+
+.cinema-card__hover-panel {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  background: linear-gradient(180deg, transparent, rgb(15 15 15 / 92%) 40%, #111 100%);
+  padding: 3.25rem 0.85rem 0.85rem;
+  color: #fff;
+  opacity: 0;
+  pointer-events: none;
+  text-align: left;
+  transform: translateY(8px);
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.cinema-card__hover-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.25rem;
+}
+
+.cinema-card__action {
+  display: inline-flex;
+  width: 32px;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgb(255 255 255 / 55%);
+  border-radius: 9999px;
+  background: rgb(20 20 20 / 78%);
+  color: #fff;
+}
+
+.cinema-card__action--play {
+  border-color: #fff;
+  background: #fff;
+  color: #111;
+}
+
+.cinema-card__action--more {
+  margin-left: auto;
+}
+
+.cinema-card__hover-title {
+  overflow: hidden;
+  font-size: 0.95rem;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cinema-card__hover-meta {
+  color: rgb(255 255 255 / 72%);
+  font-size: 0.72rem;
+}
+
+.cinema-card__poster:hover .cinema-card__hover-panel,
+.cinema-card__poster:focus-visible .cinema-card__hover-panel {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.cinema-card.is-visible:hover {
+  z-index: 5;
+  transform: scale(1.035);
+}
+
 .cinema-platform-filters {
   display: flex;
   flex-wrap: wrap;
@@ -241,7 +337,8 @@ body {
 }
 
 .cinema-hero__title {
-  font-family: 'Bebas Neue', sans-serif;
+  font-family: 'DM Serif Display', Georgia, serif;
+  font-weight: 400;
   letter-spacing: 0;
   text-wrap: balance;
 }
