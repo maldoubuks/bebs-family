@@ -708,7 +708,9 @@ function mergeCatalogReviewState(existingItem, incomingItem) {
     statut: existingItem?.statut ?? incomingItem?.statut ?? 'pas_vu',
     noteMalo: existingItem?.noteMalo ?? incomingItem?.noteMalo ?? null,
     noteMomo: existingItem?.noteMomo ?? incomingItem?.noteMomo ?? null,
-    commentaire: existingItem?.commentaire ?? incomingItem?.commentaire ?? ''
+    commentaire: existingItem?.commentaire ?? incomingItem?.commentaire ?? '',
+    notSeenMaloAt: existingItem?.notSeenMaloAt ?? incomingItem?.notSeenMaloAt ?? null,
+    notSeenMomoAt: existingItem?.notSeenMomoAt ?? incomingItem?.notSeenMomoAt ?? null
   };
 }
 
@@ -2112,9 +2114,12 @@ export default function App() {
 
   const swipeQueue = useMemo(() => {
     return enrichedCatalog.filter((item) => {
-      if (voterMode === 'both' && item.statut === 'vu' && item.noteMalo && item.noteMomo) return false;
-      if (voterMode === 'malo' && item.noteMalo) return false;
-      if (voterMode === 'momo' && item.noteMomo) return false;
+      if (voterMode === 'both' && (
+        (item.statut === 'vu' && item.noteMalo && item.noteMomo) ||
+        (item.notSeenMaloAt && item.notSeenMomoAt)
+      )) return false;
+      if (voterMode === 'malo' && (item.noteMalo || item.notSeenMaloAt)) return false;
+      if (voterMode === 'momo' && (item.noteMomo || item.notSeenMomoAt)) return false;
       return true;
     });
   }, [enrichedCatalog, voterMode]);
@@ -2130,17 +2135,27 @@ export default function App() {
     const item = currentSwipeCard;
     let updates;
 
+    const markedAt = new Date().toISOString();
     if (voterMode === 'both') {
-      updates = { statut: 'pas_vu', noteMalo: null, noteMomo: null, commentaire: item.commentaire || '' };
+      updates = {
+        statut: 'pas_vu',
+        noteMalo: null,
+        noteMomo: null,
+        notSeenMaloAt: markedAt,
+        notSeenMomoAt: markedAt,
+        commentaire: item.commentaire || ''
+      };
     } else if (voterMode === 'malo') {
       updates = {
         statut: item.noteMomo ? 'vu' : 'pas_vu',
-        noteMalo: null
+        noteMalo: null,
+        notSeenMaloAt: markedAt
       };
     } else {
       updates = {
         statut: item.noteMalo ? 'vu' : 'pas_vu',
-        noteMomo: null
+        noteMomo: null,
+        notSeenMomoAt: markedAt
       };
     }
 
@@ -2171,10 +2186,14 @@ export default function App() {
     if (voterMode === 'both') {
       updates.noteMalo = reactionId;
       updates.noteMomo = reactionId;
+      updates.notSeenMaloAt = null;
+      updates.notSeenMomoAt = null;
     } else if (voterMode === 'malo') {
       updates.noteMalo = reactionId;
+      updates.notSeenMaloAt = null;
     } else {
       updates.noteMomo = reactionId;
+      updates.notSeenMomoAt = null;
     }
 
     try {
