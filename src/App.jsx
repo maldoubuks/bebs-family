@@ -1150,7 +1150,7 @@ function CinemaRail({ title, items, onSelect, dark = false }) {
       </h2>
       <div
         ref={railRef}
-        className="no-scrollbar -mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3 sm:mx-0 sm:gap-4 sm:px-0"
+        className="no-scrollbar -mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto overflow-y-hidden overscroll-x-contain px-4 pb-3 sm:mx-0 sm:gap-4 sm:px-0"
         style={{ scrollbarWidth: 'none' }}
       >
         {items.map((item) => (

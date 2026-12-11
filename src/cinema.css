@@ -282,7 +282,6 @@ textarea {
 
 .cinema-card__poster {
   position: relative;
-  overscroll-behavior: contain;
 }
 
 .cinema-card__hover-panel {
