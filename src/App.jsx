@@ -1054,10 +1054,11 @@ function CinemaRail({ title, items, onSelect, dark = false }) {
                     <span className="cinema-card__action cinema-card__action--play"><Play className="h-4 w-4 fill-current" /></span>
                     <span className="cinema-card__action"><Plus className="h-4 w-4" /></span>
                     <span className="cinema-card__action"><ThumbsUp className="h-4 w-4" /></span>
-                    <span className="cinema-card__action cinema-card__action--more"><ChevronDown className="h-4 w-4" /></span>
+                    <span className="cinema-card__action cinema-card__action--more" aria-label="Épisodes et infos"><ChevronDown className="h-4 w-4" /></span>
                   </span>
                   <span className="cinema-card__hover-title">{item.titre}</span>
                   <span className="cinema-card__hover-meta">{item.type} · {item.annee} · {item.duree}</span>
+                  <span className="cinema-card__hover-info">Épisodes et infos</span>
                 </span>
             </button>
             <button
@@ -1073,9 +1074,6 @@ function CinemaRail({ title, items, onSelect, dark = false }) {
               {item.type} {item.annee ? `• ${item.annee}` : ''}
               {item.statut === 'vu' ? ' • Déjà vu' : ''}
             </p>
-            <div className="mt-2">
-              <AvailabilitySummary item={item} compact logoOnly />
-            </div>
           </article>
         ))}
       </div>
@@ -1174,6 +1172,8 @@ export default function App() {
   const [detailComment, setDetailComment] = useState('');
   const [showTrailer, setShowTrailer] = useState(false);
   const [isEnrichingModal, setIsEnrichingModal] = useState(false);
+  const [episodeRows, setEpisodeRows] = useState([]);
+  const [episodeLoading, setEpisodeLoading] = useState(false);
 
   // Export ZIP / JSON
   const [isZipping, setIsZipping] = useState(false);
@@ -1540,6 +1540,7 @@ export default function App() {
         backdropUrl: d.backdrop_path ? `https://image.tmdb.org/t/p/w1280${d.backdrop_path}` : null,
         tmdbVote,
         tmdbVoteCount,
+        tmdbSeasons: (d.seasons || []).filter((season) => season.season_number > 0),
         trailerYoutubeKey,
         da
       };
@@ -1811,6 +1812,7 @@ export default function App() {
     setDetailMomoNote(item.noteMomo || '');
     setDetailComment(item.commentaire || '');
     setShowTrailer(false);
+    setEpisodeRows([]);
 
     if (!tmdbApiKey || !shouldRefresh) return;
     setIsEnrichingModal(true);
@@ -1841,6 +1843,34 @@ export default function App() {
             commentaire: item.commentaire
           };
           setSelectedItem(merged);
+
+          if (mediaType === 'tv' && tmdbId) {
+            setEpisodeLoading(true);
+            const seasons = (full.tmdbSeasons || []).filter((season) => season.season_number > 0);
+            const seasonNumbers = [...new Set(seasons.map((season) => season.season_number))].sort((a, b) => b - a);
+            const seasonNumber = seasonNumbers[0];
+            if (seasonNumber) {
+              fetch(`https://api.themoviedb.org/3/tv/${tmdbId}/season/${seasonNumber}?api_key=${encodeURIComponent(tmdbApiKey)}&language=fr-FR`)
+                .then((response) => response.ok ? response.json() : null)
+                .then((season) => {
+                  if (season?.episodes?.length) {
+                    setEpisodeRows(season.episodes.slice(0, 6).map((episode) => ({
+                      number: episode.episode_number,
+                      title: episode.name || `Épisode ${episode.episode_number}`,
+                      overview: episode.overview || 'Synopsis indisponible pour cet épisode.',
+                      duration: episode.runtime ? `${episode.runtime} min` : '',
+                      still: episode.still_path ? `https://image.tmdb.org/t/p/w300${episode.still_path}` : null,
+                      season: seasonNumber
+                    })));
+                  }
+                })
+                .catch(() => setEpisodeRows([]))
+                .finally(() => setEpisodeLoading(false));
+            } else {
+              setEpisodeLoading(false);
+            }
+          }
+
           const updates = { ...merged };
           delete updates.id;
           if (user && !offlineMode) {
@@ -2533,9 +2563,6 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                     {featuredItem.annee ? ` • ${featuredItem.annee}` : ''}
                     {featuredItem.duree ? ` • ${featuredItem.duree}` : ''}
                   </p>
-                  <div className="mt-3">
-                    <AvailabilitySummary item={featuredItem} compact logoOnly />
-                  </div>
                   {featuredItem.synopsis && (
                     <p className="mt-3 line-clamp-3 max-w-xl text-sm leading-relaxed text-white/80 sm:text-base">
                       {featuredItem.synopsis}
@@ -3069,7 +3096,6 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                                 </p>
 
                                 <div className="mt-2.5">
-                                  <AvailabilitySummary item={item} compact logoOnly />
                                 </div>
 
                                 <p className="mt-3 line-clamp-3 text-xs leading-relaxed text-[#5C544B]">
@@ -3245,7 +3271,6 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                                 {r.overview || 'Aucun synopsis disponible.'}
                               </p>
                               <div className="mt-3">
-                                <AvailabilitySummary item={r} compact logoOnly />
                               </div>
                             </div>
                           </div>
@@ -3312,9 +3337,6 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                         {item.type} • {item.annee} • {item.duree}
                       </p>
 
-                      <div className="mt-2">
-                        <AvailabilitySummary item={item} compact logoOnly />
-                      </div>
                     </div>
                   </div>
 
@@ -3399,7 +3421,6 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                   </h2>
 
                   <div className="mt-2.5">
-                    <AvailabilitySummary item={currentSwipeCard} compact logoOnly />
                   </div>
 
                   <p className="mt-4 rounded-2xl border border-[#F0E9DF] bg-[#FAF6F0] p-4 text-sm leading-relaxed text-[#5C544B]">
@@ -3786,6 +3807,37 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                   )}
                 </div>
               </div>
+
+              {selectedItem.type === 'Série' && (
+                <div className="cinema-episodes">
+                  <div className="flex items-end justify-between gap-3">
+                    <h3>Épisodes</h3>
+                    {episodeRows.length > 0 && <span>Saison {episodeRows[0].season}</span>}
+                  </div>
+                  {episodeLoading ? (
+                    <p className="cinema-watch-empty">Chargement des épisodes...</p>
+                  ) : episodeRows.length > 0 ? (
+                    <div className="cinema-episodes__list">
+                      {episodeRows.map((episode) => (
+                        <article key={episode.number} className="cinema-episode">
+                          <div className="cinema-episode__still">
+                            {episode.still ? <img src={episode.still} alt="" loading="lazy" /> : <span>{episode.number}</span>}
+                          </div>
+                          <div className="cinema-episode__text">
+                            <div>
+                              <strong>{episode.number}. {episode.title}</strong>
+                              {episode.duration && <small>{episode.duration}</small>}
+                            </div>
+                            <p>{episode.overview}</p>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="cinema-watch-empty">Liste des épisodes à vérifier.</p>
+                  )}
+                </div>
+              )}
 
               <div className="cinema-detail-modal__offers rounded-lg border border-white/10 bg-white/5 p-4">
                 <div>
