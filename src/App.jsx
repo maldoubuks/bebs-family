@@ -2062,7 +2062,7 @@ export default function App() {
           Promise.all([tmdbList('recommendations'), tmdbList('similar')])
             .then(([recommended, similar]) => {
               const seen = new Set();
-              const quality = (candidate) => Number(candidate.vote_average) >= MINIMUM_TMDB_RATING && Number(candidate.vote_count) >= 50;
+              const quality = (candidate) => Number(candidate.vote_average) >= MINIMUM_TMDB_RATING && Number(candidate.vote_count) >= (mediaType === 'tv' ? 40 : 80);
               const pool = recommended.filter(quality).length >= 6 ? recommended : [...recommended, ...similar];
               const candidates = pool
                 .filter((candidate) => {
@@ -2072,7 +2072,7 @@ export default function App() {
                 })
                 .filter((candidate) => Number(candidate.release_date?.slice(0, 4) || candidate.first_air_date?.slice(0, 4) || 0) >= MINIMUM_RELEASE_YEAR)
                 .filter((candidate) => Number(candidate.vote_average) >= MINIMUM_TMDB_RATING)
-                .filter((candidate) => Number(candidate.vote_count) >= 50)
+                .filter((candidate) => Number(candidate.vote_count) >= (mediaType === 'tv' ? 40 : 80))
                 .slice(0, 10);
               setSimilarItems(candidates.map((candidate) => ({
                 id: `tmdb-${mediaType}-${candidate.id}`,
@@ -4046,153 +4046,172 @@ export default function App() {
             if (event.target === event.currentTarget) setSelectedItem(null);
           }}
         >
-          <div className="cinema-detail-modal__panel relative my-0 w-full max-w-3xl overflow-hidden rounded-xl border border-white/10 bg-[#151515] text-white shadow-2xl sm:my-8">
+          <div className="cinema-detail-modal__panel relative my-0 w-full max-w-[860px] overflow-hidden rounded-xl bg-[#181818] text-white shadow-2xl sm:my-8">
             <button
               onClick={() => setSelectedItem(null)}
               aria-label="Fermer la fiche"
-              className="cinema-detail-modal__close fixed right-4 top-4 z-50 flex h-11 w-11 items-center justify-center rounded-full bg-white/90 text-[#2B2620] shadow-md transition hover:bg-[#E50914] hover:text-white"
+              className="cinema-detail-modal__close bf-detail-close"
             >
               <X className="h-5 w-5" />
             </button>
 
-            {showTrailer && selectedItem.trailerYoutubeKey ? (
-              <div className="aspect-video w-full bg-black">
-                <iframe
-                  className="h-full w-full"
-                  src={`https://www.youtube.com/embed/${selectedItem.trailerYoutubeKey}?autoplay=1`}
-                  title={`Bande-annonce ${selectedItem.titre}`}
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                  allowFullScreen
-                />
-              </div>
-            ) : (
-              <div className="relative h-56 w-full overflow-hidden bg-[#EFE8DD] sm:h-64">
-                {selectedItem.backdropUrl || selectedItem.posterUrl ? (
-                  <img
-                    src={selectedItem.backdropUrl || selectedItem.posterUrl}
-                    alt={selectedItem.titre}
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  <div
-                    className={`h-full w-full bg-gradient-to-br ${
-                      selectedItem.palette || 'from-amber-200 via-orange-100 to-stone-100'
-                    }`}
-                  />
-                )}
-                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent" />
+            {(() => {
+              const availability = selectedItem.disponibilite || {};
+              const noCost = availability.verified
+                ? ['included', 'free', 'ads'].flatMap((category) => availability[category] || [])
+                : [];
+              const provider = noCost.find((entry) => myPlatforms.includes(normalizePlatformName(entry.name))) || noCost[0];
+              const platformName = provider ? normalizePlatformName(provider.name) : null;
+              const inCatalog = catalog.some((entry) => entry.id === selectedItem.id);
+              const rating = selectedItem.allocineRating || (selectedItem.tmdbVote ? Number((selectedItem.tmdbVote / 2).toFixed(1)) : null);
+              const warningLabels = { violent: 'violence', triste: 'émotion forte', complexe: 'intrigue complexe', lent: 'rythme lent', drame_conjugal: 'drame conjugal' };
+              const warnings = getContentWarnings(selectedItem).map((key) => warningLabels[key]).filter(Boolean);
+              const cast = selectedItem.casting || [];
+              const scrollToReview = () => document.getElementById('bf-detail-review')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 
-                <div className="absolute bottom-4 left-6 right-6 flex flex-wrap items-end justify-between gap-3">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2 text-xs font-extrabold text-amber-300">
-                      <span>{selectedItem.type}</span>
-                      <span>•</span>
-                      <span>{selectedItem.annee}</span>
-                      <span>•</span>
-                      <span>{selectedItem.duree}</span>
-                      {(selectedItem.allocineRating || selectedItem.tmdbVote) && (
-                        <>
-                          <span>•</span>
-                          <span className="inline-flex items-center gap-1">
-                            <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-                            {selectedItem.allocineRating
-                              ? `${selectedItem.allocineRating}/5 Allociné`
-                              : `${(selectedItem.tmdbVote / 2).toFixed(1)}/5 TMDB`}
+              return (
+                <>
+                  <div className="bf-detail-hero">
+                    {showTrailer && selectedItem.trailerYoutubeKey ? (
+                      <iframe
+                        className="bf-detail-hero__media"
+                        src={`https://www.youtube.com/embed/${selectedItem.trailerYoutubeKey}?autoplay=1`}
+                        title={`Bande-annonce ${selectedItem.titre}`}
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                        allowFullScreen
+                      />
+                    ) : (
+                      <>
+                        {selectedItem.backdropUrl || selectedItem.posterUrl ? (
+                          <img src={selectedItem.backdropUrl || selectedItem.posterUrl} alt="" className="bf-detail-hero__media" />
+                        ) : (
+                          <div className={`bf-detail-hero__media bg-gradient-to-br ${selectedItem.palette || 'from-zinc-700 via-zinc-800 to-black'}`} />
+                        )}
+                        <div className="bf-detail-hero__shade" />
+                        <div className="bf-detail-hero__body">
+                          <span className="bf-detail-hero__kicker">
+                            <span className="cinema-wordmark">Bebs</span>
+                            {selectedItem.type === 'Série' ? 'Série' : 'Film'}
                           </span>
-                        </>
+                          <h2 className="bf-detail-hero__title">{selectedItem.titre}</h2>
+                          <div className="bf-detail-hero__actions">
+                            {platformName ? (
+                              <a
+                                href={getWatchUrl(platformName, selectedItem)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="bf-detail-play"
+                                aria-label={`Regarder sur ${platformName}`}
+                              >
+                                <Play className="h-6 w-6 fill-current" />
+                                <span>
+                                  Lecture
+                                  <small>sur {platformName}</small>
+                                </span>
+                              </a>
+                            ) : (
+                              <span className="bf-detail-play bf-detail-play--off">Offre à vérifier</span>
+                            )}
+                            {inCatalog ? (
+                              <span className="bf-detail-round bf-detail-round--on" title="Dans votre liste" aria-label="Dans votre liste">
+                                <CheckCircle2 className="h-5 w-5" />
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                className="bf-detail-round"
+                                title="Ajouter à notre liste"
+                                aria-label="Ajouter à notre liste"
+                                onClick={() => handleImportSingleTmdb({ ...selectedItem, id: selectedItem.tmdbId, media_type: selectedItem.tmdbMediaType })}
+                              >
+                                <Plus className="h-5 w-5" />
+                              </button>
+                            )}
+                            {inCatalog && (
+                              <button type="button" className="bf-detail-round" title="Donner notre avis" aria-label="Donner notre avis" onClick={scrollToReview}>
+                                <ThumbsUp className="h-5 w-5" />
+                              </button>
+                            )}
+                            {selectedItem.trailerYoutubeKey && (
+                              <button
+                                type="button"
+                                className="bf-detail-round bf-detail-round--trailer"
+                                title="Bande-annonce"
+                                aria-label="Voir la bande-annonce"
+                                onClick={() => setShowTrailer(true)}
+                              >
+                                <Youtube className="h-5 w-5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </div>
+
+                  <div className="bf-detail-info">
+                    <div className="bf-detail-info__main">
+                      <div className="bf-detail-meta">
+                        {selectedItem.annee && <span>{selectedItem.annee}</span>}
+                        {selectedItem.duree && <span>{selectedItem.duree}</span>}
+                        {rating && (
+                          <span className="bf-detail-badge">
+                            <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                            {rating}/5
+                          </span>
+                        )}
+                        {selectedItem.statut === 'vu' && <span className="bf-detail-badge bf-detail-badge--seen">Déjà vu</span>}
+                      </div>
+                      {warnings.length > 0 && (
+                        <div className="bf-detail-meta bf-detail-meta--warn">
+                          <span className="bf-detail-badge">Attention</span>
+                          <span>{warnings.join(', ')}</span>
+                        </div>
+                      )}
+                      {selectedItem.ambiance && <p className="bf-detail-tagline">{selectedItem.ambiance}</p>}
+                      <p className="bf-detail-synopsis">{selectedItem.synopsis}</p>
+                      {isEnrichingModal && (
+                        <p className="bf-detail-loading">
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          Vérification des offres en France...
+                        </p>
                       )}
                     </div>
-                    <h2 className="mt-1 text-2xl font-black text-white sm:text-3xl">
-                      {selectedItem.titre}
-                    </h2>
+                    <dl className="bf-detail-info__side">
+                      {cast.length > 0 && (
+                        <div>
+                          <dt>Distribution :</dt>
+                          <dd>{cast.slice(0, 3).join(', ')}{cast.length > 3 && <em>, plus</em>}</dd>
+                        </div>
+                      )}
+                      {(selectedItem.genres || []).length > 0 && (
+                        <div>
+                          <dt>Genres :</dt>
+                          <dd>{selectedItem.genres.slice(0, 3).join(', ')}</dd>
+                        </div>
+                      )}
+                      {selectedItem.realisateur && (
+                        <div>
+                          <dt>{selectedItem.type === 'Série' ? 'Création :' : 'Réalisation :'}</dt>
+                          <dd>{selectedItem.realisateur}</dd>
+                        </div>
+                      )}
+                      {rating && (
+                        <div>
+                          <dt>Spectateurs :</dt>
+                          <dd>
+                            {rating}/5
+                            {selectedItem.tmdbVoteCount ? ` · ${selectedItem.tmdbVoteCount.toLocaleString('fr-FR')} avis` : ''}
+                          </dd>
+                        </div>
+                      )}
+                    </dl>
                   </div>
+                </>
+              );
+            })()}
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    {(() => {
-                      // Plateforme sans achat, de préférence parmi vos abonnements.
-                      const availability = selectedItem.disponibilite || {};
-                      const noCost = availability.verified
-                        ? ['included', 'free', 'ads'].flatMap((category) => availability[category] || [])
-                        : [];
-                      const provider = noCost.find((entry) => myPlatforms.includes(normalizePlatformName(entry.name))) || noCost[0];
-                      if (!provider) return null;
-                      const platformName = normalizePlatformName(provider.name);
-                      return (
-                        <a
-                          href={getWatchUrl(platformName, selectedItem)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-2 rounded-xl bg-[#ffffff] px-4 py-2.5 text-xs font-extrabold text-black shadow-lg hover:bg-[#e5e5e5]"
-                        >
-                          <Play className="h-4 w-4 fill-black" />
-                          Regarder sur {platformName}
-                        </a>
-                      );
-                    })()}
-                    {selectedItem.trailerYoutubeKey ? (
-                      <button
-                        onClick={() => setShowTrailer(true)}
-                        className="inline-flex items-center gap-2 rounded-xl bg-white/15 px-4 py-2.5 text-xs font-extrabold text-white shadow-lg hover:bg-white/25"
-                      >
-                        <Play className="h-4 w-4 fill-white" />
-                        Bande-annonce
-                      </button>
-                    ) : null}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            <div className="cinema-detail-modal__content space-y-5 p-5 sm:p-6">
-              {isEnrichingModal && (
-                <div className="flex items-center gap-2 text-xs font-bold text-[#3D6B52]">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Vérification des offres en France...
-                </div>
-              )}
-
-              <div className="space-y-2">
-                <p className="text-sm leading-relaxed text-[#2B2620]">{selectedItem.synopsis}</p>
-                <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-[#7A7167]">
-                  {selectedItem.realisateur && (
-                    <span>
-                      <strong className="text-[#2B2620]">Réalisation :</strong> {selectedItem.realisateur}
-                    </span>
-                  )}
-                  {selectedItem.casting && selectedItem.casting.length > 0 && (
-                    <span>
-                      <strong className="text-[#2B2620]">Casting :</strong> {selectedItem.casting.join(', ')}
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {similarItems.length > 0 && (
-                <section className="cinema-similar">
-                  <div className="flex items-end justify-between gap-3">
-                    <h3>Dans le même esprit</h3>
-                  </div>
-                  <div className="cinema-similar__rail">
-                    {similarItems.map((similar) => (
-                      <button
-                        key={similar.id}
-                        type="button"
-                        onClick={() => openDetailModal(similar)}
-                        className="cinema-similar__card"
-                      >
-                        {similar.posterUrl ? (
-                          <img src={similar.posterUrl} alt={similar.titre} loading="lazy" />
-                        ) : (
-                          <span>{similar.titre}</span>
-                        )}
-                        <strong>{similar.titre}</strong>
-                        {similar.tmdbVote && <small><Star className="h-3 w-3 fill-amber-400 text-amber-400" /> {(similar.tmdbVote / 2).toFixed(1)}/5</small>}
-                      </button>
-                    ))}
-                  </div>
-                </section>
-              )}
-
+            <div className="cinema-detail-modal__content bf-detail-content space-y-6">
               {selectedItem.type === 'Série' && (
                 <div className="cinema-episodes">
                   <div className="flex items-end justify-between gap-3">
@@ -4224,21 +4243,31 @@ export default function App() {
                 </div>
               )}
 
-              <div className="cinema-rating-detail">
-                <span>Note des spectateurs</span>
-                <strong>
-                  {selectedItem.allocineRating
-                    ? `${selectedItem.allocineRating}/5`
-                    : selectedItem.tmdbVote
-                      ? `${(selectedItem.tmdbVote / 2).toFixed(1)}/5`
-                      : 'Non renseignée'}
-                </strong>
-                <small>
-                  {selectedItem.allocineRating
-                    ? `${selectedItem.allocineVoteCount ? selectedItem.allocineVoteCount.toLocaleString('fr-FR') + ' notes' : 'Note Allociné'}`
-                    : `${selectedItem.tmdbVoteCount ? selectedItem.tmdbVoteCount.toLocaleString('fr-FR') + ' avis TMDB' : 'Données TMDB'}`}
-                </small>
-              </div>
+              {similarItems.length > 0 && (
+                <section className="cinema-similar">
+                  <div className="flex items-end justify-between gap-3">
+                    <h3>Dans le même esprit</h3>
+                  </div>
+                  <div className="cinema-similar__rail">
+                    {similarItems.map((similar) => (
+                      <button
+                        key={similar.id}
+                        type="button"
+                        onClick={() => openDetailModal(similar)}
+                        className="cinema-similar__card"
+                      >
+                        {similar.posterUrl ? (
+                          <img src={similar.posterUrl} alt={similar.titre} loading="lazy" />
+                        ) : (
+                          <span>{similar.titre}</span>
+                        )}
+                        <strong>{similar.titre}</strong>
+                        {similar.tmdbVote && <small><Star className="h-3 w-3 fill-amber-400 text-amber-400" /> {(similar.tmdbVote / 2).toFixed(1)}/5</small>}
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
 
               <div className="cinema-detail-modal__offers rounded-lg border border-white/10 bg-white/5 p-4">
                 <div>
@@ -4251,7 +4280,7 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="space-y-4 rounded-2xl border border-[#C85A32]/30 bg-[#FAF6F0] p-4">
+              <div id="bf-detail-review" className="space-y-4 rounded-2xl border border-[#C85A32]/30 bg-[#FAF6F0] p-4">
                 <h4 className="text-xs font-black uppercase tracking-wider text-[#C85A32]">
                   Qu’en avez-vous pensé ?
                 </h4>
