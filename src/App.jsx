@@ -1,7 +1,1680 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { initializeApp } from 'firebase/app';
+import {
+  getAuth,
+  signInAnonymously,
+  signInWithCustomToken,
+  onAuthStateChanged
+} from 'firebase/auth';
+import {
+  getFirestore,
+  collection,
+  doc,
+  setDoc,
+  updateDoc,
+  onSnapshot
+} from 'firebase/firestore';
+import {
+  Film,
+  Tv,
+  Sparkles,
+  Heart,
+  CheckCircle2,
+  Search,
+  Sun,
+  Zap,
+  X,
+  Play,
+  Loader2,
+  Download,
+  Upload,
+  Archive,
+  MessageSquare,
+  Youtube,
+  Key,
+  Star,
+  Flame,
+  Compass,
+  Users,
+  User,
+  ArrowRight,
+  Shuffle,
+  Rocket,
+  GitBranch,
+  Globe,
+  Bot,
+  SlidersHorizontal
+} from 'lucide-react';
+
+// ============================================================================
+// 1. CONFIGURATION FIREBASE & CLÉ API TMDB OFFICIELLE BEBS FAMILY
+// ============================================================================
+const DEFAULT_TMDB_API_KEY = '6774bdb74b5ab7f8c7106566902e9dcf';
+
+const firebaseConfig = typeof __firebase_config !== 'undefined'
+  ? JSON.parse(__firebase_config)
+  : {
+      apiKey: 'demo-key',
+      authDomain: 'demo.firebaseapp.com',
+      projectId: 'demo-project'
+    };
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'bebs-family-v1';
+
+// ============================================================================
+// 2. CONSTANTES, BARÈME & RÉFÉRENTIELS STYLE CINÉFAMILLE
+// ============================================================================
+const REACTIONS = [
+  { id: 'trop_bien', emoji: '🤩', label: 'Trop bien', weight: 3, badgeClass: 'bg-amber-100 text-amber-900 border-amber-300', btnClass: 'bg-amber-50 hover:bg-amber-100 border-amber-300 text-amber-950' },
+  { id: 'bien', emoji: '👍', label: 'Bien', weight: 1.5, badgeClass: 'bg-emerald-100 text-emerald-900 border-emerald-300', btnClass: 'bg-emerald-50 hover:bg-emerald-100 border-emerald-300 text-emerald-950' },
+  { id: 'neutre', emoji: '😐', label: 'Neutre', weight: 0, badgeClass: 'bg-stone-100 text-stone-700 border-stone-300', btnClass: 'bg-stone-50 hover:bg-stone-100 border-stone-300 text-stone-800' },
+  { id: 'pas_ouf', emoji: '😕', label: 'Pas ouf', weight: -1.5, badgeClass: 'bg-orange-100 text-orange-900 border-orange-300', btnClass: 'bg-orange-50 hover:bg-orange-100 border-orange-300 text-orange-950' },
+  { id: 'nul', emoji: '💩', label: 'Nul', weight: -3, badgeClass: 'bg-rose-100 text-rose-900 border-rose-300', btnClass: 'bg-rose-50 hover:bg-rose-100 border-rose-300 text-rose-950' }
+];
+
+const REACTION_MAP = REACTIONS.reduce((acc, r) => {
+  acc[r.id] = r;
+  return acc;
+}, {});
+
+const STREAMING_PLATFORMS = [
+  { id: 'Netflix', short: 'N', bg: 'bg-[#E50914]', text: 'text-white', tmdbId: 8 },
+  { id: 'Prime Video', short: 'prime', bg: 'bg-[#00A8E1]', text: 'text-white', tmdbId: 119 },
+  { id: 'Disney+', short: 'D+', bg: 'bg-[#0063E5]', text: 'text-white', tmdbId: 337 },
+  { id: 'Canal+', short: 'C+', bg: 'bg-[#111111]', text: 'text-white', tmdbId: 381 },
+  { id: 'Ciné+ OCS', short: 'OCS', bg: 'bg-[#FF6600]', text: 'text-white', tmdbId: 56 },
+  { id: 'Max', short: 'max', bg: 'bg-[#002BE7]', text: 'text-white', tmdbId: 1899 },
+  { id: 'Apple TV+', short: 'tv+', bg: 'bg-[#2C2C2E]', text: 'text-white', tmdbId: 350 },
+  { id: 'YouTube', short: 'YT', bg: 'bg-[#FF0000]', text: 'text-white', tmdbId: 192 },
+  { id: 'Sooner', short: 'SNR', bg: 'bg-[#6D28D9]', text: 'text-white', tmdbId: 531 },
+  { id: 'Arte', short: 'arte', bg: 'bg-[#FA481C]', text: 'text-white', tmdbId: 234 },
+  { id: 'TF1+', short: 'TF1+', bg: 'bg-[#0033A0]', text: 'text-white', tmdbId: 1967 },
+  { id: 'Paramount+', short: 'P+', bg: 'bg-[#0064FF]', text: 'text-white', tmdbId: 531 }
+];
+
+const EXCLUSION_TAGS = [
+  { id: 'lent', emoji: '🐌', label: 'Rythme lent / contemplatif' },
+  { id: 'triste', emoji: '😭', label: 'Fin triste / trop lourd' },
+  { id: 'violent', emoji: '🔪', label: 'Ultra-violent / gore' },
+  { id: 'complexe', emoji: '🤯', label: 'Prise de tête / complexe' },
+  { id: 'drame_conjugal', emoji: '💔', label: 'Drame conjugal plombant' }
+];
+
+// ============================================================================
+// 3. CATALOGUE CALIBRÉ MALO & MOMO (HYDRATÉ AUTOMATIQUEMENT VIA API TMDB)
+// ============================================================================
+const INITIAL_CATALOG = [
+  // --- DÉJÀ VUS & CALIBRÉS PAR MALO & MOMO ---
+  {
+    id: 'les-petits-mouchoirs',
+    titre: 'Les Petits Mouchoirs',
+    type: 'Film',
+    annee: 2010,
+    duree: '2h34',
+    dureeMin: 154,
+    realisateur: 'Guillaume Canet',
+    casting: ['François Cluzet', 'Marion Cotillard', 'Gilles Lellouche', 'Laurent Lafitte', 'Valérie Bonneton'],
+    genres: ['Comédie dramatique', 'Émotion', 'Comédie française'],
+    plateformes: ['Netflix', 'Prime Video', 'Canal+'],
+    ambiance: 'Soleil & Bande de potes',
+    warnings: [],
+    synopsis: "Chaque été, Max invite sa bande d'amis parisiens dans sa maison au Cap Ferret. Cette année, un événement bouleverse leurs vacances et fait éclater les non-dits.",
+    da: { rythme: 4, emotion: 5, humour: 4, doudou: 5 },
+    palette: 'from-amber-200 via-orange-100 to-stone-100',
+    statut: 'vu',
+    noteMalo: 'trop_bien',
+    noteMomo: 'trop_bien',
+    commentaire: 'Validé à 100 % par tous les deux : solaire, bande soudée et vraie émotion.'
+  },
+  {
+    id: 'nous-finirons-ensemble',
+    titre: 'Nous finirons ensemble',
+    type: 'Film',
+    annee: 2019,
+    duree: '2h15',
+    dureeMin: 135,
+    realisateur: 'Guillaume Canet',
+    casting: ['François Cluzet', 'Marion Cotillard', 'Gilles Lellouche', 'Benoît Magimel', 'Laurent Lafitte'],
+    genres: ['Comédie dramatique', 'Émotion', 'Comédie française'],
+    plateformes: ['Netflix', 'Prime Video', 'Canal+'],
+    ambiance: 'Soleil & Bande de potes',
+    warnings: [],
+    synopsis: "Sept ans après, la bande débarque par surprise au Cap Ferret pour fêter l'anniversaire de Max. Retrouvailles intenses, rires et émotions à fleur de peau.",
+    da: { rythme: 4, emotion: 5, humour: 4, doudou: 5 },
+    palette: 'from-orange-200 via-amber-100 to-stone-100',
+    statut: 'vu',
+    noteMalo: 'trop_bien',
+    noteMomo: 'trop_bien',
+    commentaire: 'Le modèle absolu du film solaire et réconfortant à deux.'
+  },
+  {
+    id: 'en-fanfare',
+    titre: 'En fanfare',
+    type: 'Film',
+    annee: 2024,
+    duree: '1h43',
+    dureeMin: 103,
+    realisateur: 'Emmanuel Courcol',
+    casting: ['Benjamin Lavernhe', 'Pierre Lottin', 'Sarah Suco'],
+    genres: ['Comédie dramatique', 'Émotion', 'Comédie française'],
+    plateformes: ['Canal+'],
+    ambiance: 'Émotion & Famille',
+    warnings: [],
+    synopsis: "Thibaut, chef d'orchestre célèbre, découvre qu'il a été adopté et retrouve son frère biologique Jimmy, ouvrier et tromboniste dans une fanfare du Nord.",
+    da: { rythme: 4, emotion: 5, humour: 4, doudou: 5 },
+    palette: 'from-yellow-200 via-amber-100 to-stone-100',
+    statut: 'vu',
+    noteMalo: 'trop_bien',
+    noteMomo: 'trop_bien',
+    commentaire: 'Masterclass : drôle, humain, rythmé et ultra-émouvant.'
+  },
+  {
+    id: 'juste-une-illusion',
+    titre: 'Juste une illusion',
+    type: 'Film',
+    annee: 2026,
+    duree: '1h55',
+    dureeMin: 115,
+    realisateur: 'Éric Toledano & Olivier Nakache',
+    casting: ['Camille Cottin', 'Louis Garrel', 'Pierre Lottin'],
+    genres: ['Comédie dramatique', 'Émotion', 'Comédie française'],
+    plateformes: ['Canal+'],
+    ambiance: 'Émotion & Famille',
+    warnings: ['lent'],
+    synopsis: "En 1985 en banlieue parisienne, le jeune Vincent grandit entre ses parents qui se disputent et un grand frère distant, découvrant les premiers émois.",
+    da: { rythme: 3, emotion: 5, humour: 3, doudou: 4 },
+    palette: 'from-rose-200 via-amber-100 to-stone-100',
+    statut: 'vu',
+    noteMalo: 'bien',
+    noteMomo: 'trop_bien',
+    commentaire: 'Momo a adoré le côté familial et intime ; Malo a trouvé ça un peu lent.'
+  },
+  {
+    id: 'dix-pour-cent',
+    titre: 'Dix pour cent',
+    type: 'Série',
+    annee: 2015,
+    duree: '4 saisons',
+    dureeMin: 52,
+    realisateur: 'Fanny Herrero',
+    casting: ['Camille Cottin', 'Thibault de Montalembert', 'Grégory Montel', 'Liliane Rovère'],
+    genres: ['Comédie', 'Comédie dramatique', 'Série française'],
+    plateformes: ['Netflix'],
+    ambiance: 'Comédie rythmée',
+    warnings: [],
+    synopsis: "Dans une grande agence artistique parisienne, quatre agents se démènent chaque jour pour sauver les carrières et gérer les caprices de vraies stars.",
+    da: { rythme: 5, emotion: 4, humour: 5, doudou: 4 },
+    palette: 'from-amber-200 via-stone-200 to-stone-100',
+    statut: 'vu',
+    noteMalo: 'trop_bien',
+    noteMomo: 'trop_bien',
+    commentaire: 'Incroyable : rythme effréné, écriture ciselée et attachement immédiat.'
+  },
+  {
+    id: 'family-business',
+    titre: 'Family Business',
+    type: 'Série',
+    annee: 2019,
+    duree: '3 saisons',
+    dureeMin: 30,
+    realisateur: 'Igor Gotesman',
+    casting: ['Jonathan Cohen', 'Gérard Darmon', 'Julia Piaton', 'Liliane Rovère'],
+    genres: ['Comédie', 'Série française'],
+    plateformes: ['Netflix'],
+    ambiance: 'Comédie rythmée',
+    warnings: [],
+    synopsis: "Apprenant que le cannabis va être légalisé, Joseph convainc sa famille de transformer leur boucherie casher parisienne en premier coffee-shop de France.",
+    da: { rythme: 5, emotion: 3, humour: 5, doudou: 4 },
+    palette: 'from-emerald-200 via-amber-100 to-stone-100',
+    statut: 'vu',
+    noteMalo: 'trop_bien',
+    noteMomo: 'bien',
+    commentaire: 'Référence absolue côté comédie déjantée qui avance non-stop.'
+  },
+  {
+    id: 'un-ptit-truc-en-plus',
+    titre: "Un p'tit truc en plus",
+    type: 'Film',
+    annee: 2024,
+    duree: '1h39',
+    dureeMin: 99,
+    realisateur: 'Artus',
+    casting: ['Artus', 'Clovis Cornillac', 'Alice Belaïdi'],
+    genres: ['Comédie', 'Émotion', 'Comédie française'],
+    plateformes: ['Canal+'],
+    ambiance: 'Doudou facile à suivre',
+    warnings: [],
+    synopsis: "Pour échapper à la police après un casse raté, un père et son fils en cavale se réfugient dans une colonie de vacances pour jeunes en situation de handicap.",
+    da: { rythme: 4, emotion: 5, humour: 5, doudou: 5 },
+    palette: 'from-yellow-200 via-orange-100 to-stone-100',
+    statut: 'vu',
+    noteMalo: 'trop_bien',
+    noteMomo: 'trop_bien',
+    commentaire: 'Champion de la bonne humeur et ultra-attachant.'
+  },
+  {
+    id: 'tellement-proches',
+    titre: 'Tellement proches',
+    type: 'Film',
+    annee: 2009,
+    duree: '1h42',
+    dureeMin: 102,
+    realisateur: 'Éric Toledano & Olivier Nakache',
+    casting: ['Vincent Elbaz', 'Isabelle Carré', 'François-Xavier Demaison', 'Omar Sy'],
+    genres: ['Comédie', 'Émotion', 'Comédie française'],
+    plateformes: ['Prime Video'],
+    ambiance: 'Émotion & Famille',
+    warnings: [],
+    synopsis: "Alain pensait avoir épousé Nathalie, mais il a aussi épousé toute sa belle-famille envahissante, névrosée mais terriblement attachante.",
+    da: { rythme: 4, emotion: 4, humour: 4, doudou: 4 },
+    palette: 'from-orange-200 via-stone-100 to-stone-100',
+    statut: 'vu',
+    noteMalo: 'trop_bien',
+    noteMomo: 'bien',
+    commentaire: 'La patte Toledano & Nakache sur la famille.'
+  },
+  {
+    id: 'le-sens-de-la-fete',
+    titre: 'Le Sens de la fête',
+    type: 'Film',
+    annee: 2017,
+    duree: '1h57',
+    dureeMin: 117,
+    realisateur: 'Éric Toledano & Olivier Nakache',
+    casting: ['Jean-Pierre Bacri', 'Gilles Lellouche', 'Jean-Paul Rouve', 'Eye Haïdara'],
+    genres: ['Comédie', 'Comédie française'],
+    plateformes: ['Netflix', 'Prime Video'],
+    ambiance: 'Comédie rythmée',
+    warnings: [],
+    synopsis: "Max, traiteur expérimenté, organise un mariage somptueux dans un château du XVIIe siècle alors que son équipe accumule les bourdes.",
+    da: { rythme: 5, emotion: 2, humour: 5, doudou: 4 },
+    palette: 'from-amber-200 via-yellow-100 to-stone-100',
+    statut: 'vu',
+    noteMalo: 'trop_bien',
+    noteMomo: 'neutre',
+    commentaire: 'Malo a adoré, Momo un peu moins (trop axé sur la mécanique de gags).'
+  },
+  {
+    id: 'mascarade',
+    titre: 'Mascarade',
+    type: 'Film',
+    annee: 2022,
+    duree: '2h22',
+    dureeMin: 142,
+    realisateur: 'Nicolas Bedos',
+    casting: ['Pierre Niney', 'Isabelle Adjani', 'François Cluzet', 'Marine Vacth'],
+    genres: ['Drame', 'Thriller'],
+    plateformes: ['Netflix', 'Canal+'],
+    ambiance: 'Suspense & Évasion',
+    warnings: ['lent', 'drame_conjugal'],
+    synopsis: "Sur la Côte d'Azur, un jeune gigolo et une arnaqueuse montent un plan machiavélique autour d'une ancienne gloire du cinéma.",
+    da: { rythme: 1, emotion: 1, humour: 1, doudou: 1 },
+    palette: 'from-rose-200 via-stone-200 to-stone-100',
+    statut: 'vu',
+    noteMalo: 'nul',
+    noteMomo: 'nul',
+    commentaire: 'Flop total : trop lent, pas assez d’action, sensation de vidéo YouTube.'
+  },
+
+  // --- PÉPITES "À VOIR" CALIBRÉES MALO & MOMO ---
+  {
+    id: 'les-crevettes-pailletees',
+    titre: 'Les Crevettes pailletées',
+    type: 'Film',
+    annee: 2019,
+    duree: '1h40',
+    dureeMin: 100,
+    realisateur: 'Cédric Le Gallo & Maxime Govare',
+    casting: ['Nicolas Gob', 'Alban Lenoir', 'Michaël Abiteboul', 'David Baiot'],
+    genres: ['Comédie', 'Émotion', 'Comédie française'],
+    plateformes: ['Prime Video', 'Disney+', 'Sooner'],
+    ambiance: 'Soleil & Bande de potes',
+    warnings: [],
+    synopsis: "Matthias, vice-champion du monde de natation, doit entraîner une équipe amateur de water-polo gay jusqu'aux Gay Games en Croatie. Road-trip solaire, fous rires et reconstruction père-fille.",
+    da: { rythme: 4, emotion: 5, humour: 5, doudou: 5 },
+    palette: 'from-amber-200 via-sky-100 to-stone-100',
+    statut: 'pas_vu',
+    noteMalo: null,
+    noteMomo: null,
+    commentaire: ''
+  },
+  {
+    id: 'ce-qui-nous-lie',
+    titre: 'Ce qui nous lie',
+    type: 'Film',
+    annee: 2017,
+    duree: '1h53',
+    dureeMin: 113,
+    realisateur: 'Cédric Klapisch',
+    casting: ['Pio Marmaï', 'Ana Girardot', 'François Civil'],
+    genres: ['Comédie dramatique', 'Émotion', 'Comédie française'],
+    plateformes: ['Netflix', 'Prime Video'],
+    ambiance: 'Émotion & Famille',
+    warnings: [],
+    synopsis: "Jean revient en Bourgogne au chevet de son père et retrouve sa sœur Juliette et son frère Jérémie. Au fil des vendanges et des saisons, ils réapprennent à s'aimer.",
+    da: { rythme: 4, emotion: 5, humour: 4, doudou: 5 },
+    palette: 'from-amber-200 via-rose-100 to-stone-100',
+    statut: 'pas_vu',
+    noteMalo: null,
+    noteMomo: null,
+    commentaire: ''
+  },
+  {
+    id: 'mon-inconnue',
+    titre: 'Mon inconnue',
+    type: 'Film',
+    annee: 2019,
+    duree: '1h57',
+    dureeMin: 117,
+    realisateur: 'Hugo Gélin',
+    casting: ['François Civil', 'Joséphine Japy', 'Benjamin Lavernhe'],
+    genres: ['Comédie', 'Romance', 'Émotion', 'Comédie française'],
+    plateformes: ['Netflix', 'Prime Video'],
+    ambiance: 'Émotion & Famille',
+    warnings: [],
+    synopsis: "Raphaël se réveille dans un monde parallèle où il n'a jamais rencontré Olivia, la femme de sa vie, devenue une pianiste célèbre. Il va devoir la reconquérir.",
+    da: { rythme: 4, emotion: 5, humour: 4, doudou: 5 },
+    palette: 'from-orange-200 via-amber-100 to-stone-100',
+    statut: 'pas_vu',
+    noteMalo: null,
+    noteMomo: null,
+    commentaire: ''
+  },
+  {
+    id: 'tout-va-bien',
+    titre: 'Tout va bien',
+    type: 'Série',
+    annee: 2023,
+    duree: '1 saison',
+    dureeMin: 48,
+    realisateur: 'Camille de Castelnau',
+    casting: ['Virginie Efira', 'Sara Giraudeau', 'Nicole Garcia', 'Bernard Le Coq'],
+    genres: ['Comédie dramatique', 'Émotion', 'Série française'],
+    plateformes: ['Disney+'],
+    ambiance: 'Émotion & Famille',
+    warnings: [],
+    synopsis: "Écrite par une scénariste de Dix pour cent : une famille parisienne attachante et névrosée fait front face à la maladie grave d'un enfant et à ses propres crises.",
+    da: { rythme: 4, emotion: 5, humour: 4, doudou: 4 },
+    palette: 'from-orange-200 via-stone-100 to-stone-100',
+    statut: 'pas_vu',
+    noteMalo: null,
+    noteMomo: null,
+    commentaire: ''
+  },
+  {
+    id: 'drole',
+    titre: 'Drôle',
+    type: 'Série',
+    annee: 2022,
+    duree: '1 saison',
+    dureeMin: 45,
+    realisateur: 'Fanny Herrero',
+    casting: ['Younès Boucif', 'Elsa Guedj', 'Mariama Gueye', 'Jean Siuen'],
+    genres: ['Comédie dramatique', 'Comédie', 'Série française'],
+    plateformes: ['Netflix'],
+    ambiance: 'Soleil & Bande de potes',
+    warnings: [],
+    synopsis: "Par la créatrice de Dix pour cent : le quotidien bouillonnant de quatre jeunes humoristes liés par une amitié indéfectible qui galèrent pour percer à Paris.",
+    da: { rythme: 5, emotion: 4, humour: 4, doudou: 5 },
+    palette: 'from-amber-200 via-orange-100 to-stone-100',
+    statut: 'pas_vu',
+    noteMalo: null,
+    noteMomo: null,
+    commentaire: ''
+  },
+  {
+    id: 'en-place',
+    titre: 'En Place',
+    type: 'Série',
+    annee: 2023,
+    duree: '2 saisons',
+    dureeMin: 32,
+    realisateur: 'Jean-Pascal Zadi & François Uzan',
+    casting: ['Jean-Pascal Zadi', 'Éric Judor', 'Fadily Camara', 'Marina Foïs'],
+    genres: ['Comédie', 'Série française'],
+    plateformes: ['Netflix'],
+    ambiance: 'Comédie rythmée',
+    warnings: [],
+    synopsis: "Stéphane Blé, éducateur de banlieue idéaliste, se retrouve propulsé par accident au second tour de l'élection présidentielle avec une équipe de campagne improvisée.",
+    da: { rythme: 5, emotion: 3, humour: 5, doudou: 4 },
+    palette: 'from-sky-200 via-amber-100 to-stone-100',
+    statut: 'pas_vu',
+    noteMalo: null,
+    noteMomo: null,
+    commentaire: ''
+  },
+  {
+    id: 'la-fine-fleur',
+    titre: 'La Fine Fleur',
+    type: 'Film',
+    annee: 2020,
+    duree: '1h35',
+    dureeMin: 95,
+    realisateur: 'Pierre Pinaud',
+    casting: ['Catherine Frot', 'Melan Omerta', 'Fatsah Bouyahmed', 'Olivia Côte'],
+    genres: ['Comédie', 'Émotion', 'Comédie française'],
+    plateformes: ['Netflix'],
+    ambiance: 'Doudou facile à suivre',
+    warnings: [],
+    synopsis: "Ève, célèbre créatrice de roses au bord de la faillite, engage trois employés en insertion qui n'y connaissent rien pour sauver son entreprise.",
+    da: { rythme: 4, emotion: 4, humour: 4, doudou: 5 },
+    palette: 'from-rose-200 via-emerald-100 to-stone-100',
+    statut: 'pas_vu',
+    noteMalo: null,
+    noteMomo: null,
+    commentaire: ''
+  },
+  {
+    id: 'intouchables',
+    titre: 'Intouchables',
+    type: 'Film',
+    annee: 2011,
+    duree: '1h52',
+    dureeMin: 112,
+    realisateur: 'Éric Toledano & Olivier Nakache',
+    casting: ['François Cluzet', 'Omar Sy', 'Audrey Fleurot'],
+    genres: ['Comédie dramatique', 'Émotion', 'Comédie française'],
+    plateformes: ['Netflix', 'Prime Video'],
+    ambiance: 'Doudou facile à suivre',
+    warnings: [],
+    synopsis: "À la suite d'un accident de parapente, Philippe, riche aristocrate tétraplégique, engage Driss, un jeune de banlieue qui sort de prison, comme aide à domicile.",
+    da: { rythme: 5, emotion: 5, humour: 5, doudou: 5 },
+    palette: 'from-amber-200 via-orange-100 to-stone-100',
+    statut: 'pas_vu',
+    noteMalo: null,
+    noteMomo: null,
+    commentaire: ''
+  },
+  {
+    id: 'ted-lasso',
+    titre: 'Ted Lasso',
+    type: 'Série',
+    annee: 2020,
+    duree: '3 saisons',
+    dureeMin: 35,
+    realisateur: 'Jason Sudeikis & Bill Lawrence',
+    casting: ['Jason Sudeikis', 'Hannah Waddingham', 'Brett Goldstein'],
+    genres: ['Comédie', 'Émotion', 'Série US/UK'],
+    plateformes: ['Apple TV+', 'Canal+'],
+    ambiance: 'Doudou facile à suivre',
+    warnings: [],
+    synopsis: "Un coach de football américain d'un optimisme contagieux est recruté pour entraîner un club de Premier League anglaise sans rien connaître au foot.",
+    da: { rythme: 4, emotion: 5, humour: 5, doudou: 5 },
+    palette: 'from-sky-200 via-emerald-100 to-stone-100',
+    statut: 'pas_vu',
+    noteMalo: null,
+    noteMomo: null,
+    commentaire: ''
+  },
+  {
+    id: 'severance',
+    titre: 'Severance',
+    type: 'Série',
+    annee: 2022,
+    duree: '2 saisons',
+    dureeMin: 50,
+    realisateur: 'Dan Erickson & Ben Stiller',
+    casting: ['Adam Scott', 'Britt Lower', 'Zach Cherry', 'John Turturro'],
+    genres: ['Science-Fiction', 'Thriller'],
+    plateformes: ['Apple TV+', 'Canal+'],
+    ambiance: 'Suspense & Évasion',
+    warnings: ['complexe'],
+    synopsis: "Les employés d'une mystérieuse entreprise subissent une opération séparant chirurgicalement leurs souvenirs professionnels de leur vie personnelle.",
+    da: { rythme: 4, emotion: 4, humour: 3, doudou: 2 },
+    palette: 'from-sky-200 via-stone-200 to-stone-100',
+    statut: 'pas_vu',
+    noteMalo: null,
+    noteMomo: null,
+    commentaire: ''
+  },
+  {
+    id: 'the-bear',
+    titre: 'The Bear',
+    type: 'Série',
+    annee: 2022,
+    duree: '3 saisons',
+    dureeMin: 32,
+    realisateur: 'Christopher Storer',
+    casting: ['Jeremy Allen White', 'Ayo Edebiri', 'Ebon Moss-Bachrach'],
+    genres: ['Comédie dramatique', 'Émotion'],
+    plateformes: ['Disney+'],
+    ambiance: 'Émotion & Famille',
+    warnings: [],
+    synopsis: "Un jeune chef étoilé revient à Chicago reprendre la sandwicherie familiale après le décès de son frère. Rythme électrique et liens humains bouleversants.",
+    da: { rythme: 5, emotion: 5, humour: 3, doudou: 3 },
+    palette: 'from-amber-200 via-stone-200 to-stone-100',
+    statut: 'pas_vu',
+    noteMalo: null,
+    noteMomo: null,
+    commentaire: ''
+  }
+];
+
+// ============================================================================
+// 4. MOTEUR D'ANALYSE ADN EN TEMPS RÉEL (CALIBRÉ MALO & MOMO)
+// ============================================================================
+function computeDynamicEngine(catalog) {
+  const watched = catalog.filter((item) => item.statut === 'vu');
+
+  const genreStats = {};
+  const ambianceStats = {};
+  let maloRythmePref = 0;
+  let momoEmotionPref = 0;
+  let momoDoudouPref = 0;
+  let countWeight = 0;
+
+  watched.forEach((item) => {
+    const wMalo = item.noteMalo && REACTION_MAP[item.noteMalo] ? REACTION_MAP[item.noteMalo].weight : null;
+    const wMomo = item.noteMomo && REACTION_MAP[item.noteMomo] ? REACTION_MAP[item.noteMomo].weight : null;
+
+    const validWeights = [wMalo, wMomo].filter((v) => v !== null);
+    if (validWeights.length === 0) return;
+
+    const avgWeight = validWeights.reduce((a, b) => a + b, 0) / validWeights.length;
+
+    if (item.da) {
+      if (wMalo !== null) maloRythmePref += (item.da.rythme - 2.5) * wMalo;
+      if (wMomo !== null) {
+        momoEmotionPref += (item.da.emotion - 2.5) * wMomo;
+        momoDoudouPref += (item.da.doudou - 2.5) * wMomo;
+      }
+      countWeight += 1;
+    }
+
+    (item.genres || []).forEach((g) => {
+      if (!genreStats[g]) {
+        genreStats[g] = { genre: g, maloSum: 0, momoSum: 0, totalSum: 0, count: 0 };
+      }
+      genreStats[g].maloSum += wMalo !== null ? wMalo : avgWeight;
+      genreStats[g].momoSum += wMomo !== null ? wMomo : avgWeight;
+      genreStats[g].totalSum += avgWeight;
+      genreStats[g].count += 1;
+    });
+
+    if (item.ambiance) {
+      if (!ambianceStats[item.ambiance]) {
+        ambianceStats[item.ambiance] = { sum: 0, count: 0 };
+      }
+      ambianceStats[item.ambiance].sum += avgWeight;
+      ambianceStats[item.ambiance].count += 1;
+    }
+  });
+
+  const rankedGenres = Object.values(genreStats)
+    .map((g) => ({
+      ...g,
+      avgScore: g.totalSum / g.count,
+      maloAvg: g.maloSum / g.count,
+      momoAvg: g.momoSum / g.count
+    }))
+    .sort((a, b) => b.avgScore - a.avgScore);
+
+  const topGenres = rankedGenres.filter((g) => g.avgScore > 0.4).slice(0, 5);
+  const avoidGenres = rankedGenres.filter((g) => g.avgScore < -0.3).sort((a, b) => a.avgScore - b.avgScore).slice(0, 3);
+
+  const computeItemMatch = (item) => {
+    const genres = item.genres || [];
+    if (genres.length === 0 || watched.length === 0) {
+      return { matchTotal: 84, matchMalo: 84, matchMomo: 84 };
+    }
+
+    let maloSignal = 0;
+    let momoSignal = 0;
+    let matchedCount = 0;
+
+    genres.forEach((g) => {
+      if (genreStats[g]) {
+        maloSignal += genreStats[g].maloSum / genreStats[g].count;
+        momoSignal += genreStats[g].momoSum / genreStats[g].count;
+        matchedCount += 1;
+      }
+    });
+
+    if (item.ambiance && ambianceStats[item.ambiance]) {
+      const ambAvg = ambianceStats[item.ambiance].sum / ambianceStats[item.ambiance].count;
+      maloSignal += ambAvg * 0.45;
+      momoSignal += ambAvg * 0.45;
+    }
+
+    if (item.da && countWeight > 0) {
+      if (maloRythmePref > 0) maloSignal += (item.da.rythme - 3) * 0.4;
+      if (momoEmotionPref > 0) momoSignal += (item.da.emotion - 3) * 0.5;
+      if (momoDoudouPref > 0) momoSignal += (item.da.doudou - 3) * 0.3;
+
+      if (item.da.humour >= 4 && item.da.emotion <= 2) {
+        momoSignal -= 0.45;
+      }
+      if (item.da.rythme <= 2) {
+        maloSignal -= 0.8;
+        momoSignal -= 0.5;
+      }
+    }
+
+    const normMalo = matchedCount > 0 ? maloSignal / (matchedCount + 0.5) : 0.65;
+    const normMomo = matchedCount > 0 ? momoSignal / (matchedCount + 0.5) : 0.65;
+    const toPct = (val) => Math.round(Math.min(99, Math.max(25, 69 + val * 10.5)));
+
+    const matchMalo = toPct(normMalo);
+    const matchMomo = toPct(normMomo);
+    const matchTotal = Math.round((matchMalo + matchMomo) / 2);
+
+    return { matchTotal, matchMalo, matchMomo };
+  };
+
+  return {
+    watchedCount: watched.length,
+    topGenres,
+    avoidGenres,
+    rankedGenres,
+    computeItemMatch
+  };
+}
+
+// ============================================================================
+// 5. COMPOSANTS UI STYLE CINÉFAMILLE (CRÈME #FAF6F0 + TERRACOTTA #C85A32)
+// ============================================================================
+function PlatformPill({ name }) {
+  const found = STREAMING_PLATFORMS.find((p) => p.id.toLowerCase() === name.toLowerCase());
+  if (found) {
+    return (
+      <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-extrabold tracking-tight shadow-2xs ${found.bg} ${found.text}`}>
+        {found.id}
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center rounded-md border border-[#E8DFD3] bg-[#F5EFE6] px-2 py-0.5 text-[10px] font-bold text-[#5C544B]">
+      {name}
+    </span>
+  );
+}
+
+function ReactionBadge({ reactionId, prefix }) {
+  if (!reactionId || !REACTION_MAP[reactionId]) return null;
+  const r = REACTION_MAP[reactionId];
+  return (
+    <span className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-bold ${r.badgeClass}`}>
+      {prefix && <span className="opacity-75">{prefix} :</span>}
+      <span>{r.emoji}</span>
+      <span>{r.label}</span>
+    </span>
+  );
+}
+
+function DaGauge({ label, value, barColor = 'bg-[#C85A32]' }) {
+  const safeVal = Math.min(5, Math.max(1, value || 3));
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center justify-between text-xs">
+        <span className="font-semibold text-[#2B2620]">{label}</span>
+        <span className="font-extrabold text-[#C85A32]">{safeVal}/5</span>
+      </div>
+      <div className="flex gap-1">
+        {[1, 2, 3, 4, 5].map((step) => (
+          <div
+            key={step}
+            className={`h-2 flex-1 rounded-full transition-all ${
+              step <= safeVal ? barColor : 'bg-[#EFE8DD]'
+            }`}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function CardPosterVisual({ item, heightClass = 'h-48' }) {
+  if (item.posterUrl) {
+    return (
+      <div className={`relative w-full overflow-hidden bg-[#EFE8DD] ${heightClass}`}>
+        <img
+          src={item.posterUrl}
+          alt={item.titre}
+          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+          loading="lazy"
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-black/15" />
+        <div className="absolute left-3 top-3 flex items-center gap-1.5">
+          <span className="inline-flex items-center gap-1 rounded-full bg-white/95 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#2B2620] shadow-2xs">
+            {item.type === 'Film' ? <Film className="h-3 w-3 text-[#C85A32]" /> : <Tv className="h-3 w-3 text-[#3D6B52]" />}
+            {item.type}
+          </span>
+        </div>
+        <div className="absolute right-3 top-3">
+          <span className="rounded-full bg-[#2B2620]/85 px-2.5 py-0.5 text-[11px] font-bold text-white backdrop-blur-xs">
+            {item.annee}
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  const pal = item.palette || 'from-amber-200 via-orange-100 to-stone-100';
+  return (
+    <div className={`relative flex w-full flex-col justify-between overflow-hidden bg-gradient-to-br ${pal} p-4 ${heightClass}`}>
+      <div className="flex items-center justify-between">
+        <span className="inline-flex items-center gap-1 rounded-full bg-white/90 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#2B2620] shadow-2xs">
+          {item.type === 'Film' ? <Film className="h-3 w-3 text-[#C85A32]" /> : <Tv className="h-3 w-3 text-[#3D6B52]" />}
+          {item.type}
+        </span>
+        <span className="rounded-full bg-white/90 px-2.5 py-0.5 text-[11px] font-bold text-[#2B2620] shadow-2xs">
+          {item.annee}
+        </span>
+      </div>
+      <div className="my-auto text-center">
+        <span className="font-serif text-lg font-black tracking-tight text-[#2B2620]/80">
+          {item.titre}
+        </span>
+      </div>
+      <div className="flex items-center justify-between text-[10px] font-bold text-[#5C544B]">
+        <span>{item.duree}</span>
+        <span>{item.ambiance}</span>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// 6. APPLICATION PRINCIPALE : BEBS FAMILY (bebs-cine-family.vercel.app)
+// ============================================================================
+export default function App() {
+  // Firebase Auth & State
+  const [user, setUser] = useState(null);
+  const [catalog, setCatalog] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [offlineMode, setOfflineMode] = useState(false);
+  const autoHydratedRef = useRef(false);
+
+  // Clé API TMDB officielle pré-configurée
+  const [tmdbApiKey, setTmdbApiKey] = useState(() => {
+    try {
+      return localStorage.getItem('bebs_family_tmdb_key') || DEFAULT_TMDB_API_KEY;
+    } catch {
+      return DEFAULT_TMDB_API_KEY;
+    }
+  });
+  const [tmdbKeyInput, setTmdbKeyInput] = useState('');
+  const [showTmdbModal, setShowTmdbModal] = useState(false);
+  const [isMassImportingTmdb, setIsMassImportingTmdb] = useState(false);
+
+  // Barre "MES PLATEFORMES"
+  const [myPlatforms, setMyPlatforms] = useState(() => {
+    try {
+      const saved = localStorage.getItem('bebs_family_platforms');
+      return saved ? JSON.parse(saved) : ['Netflix', 'Prime Video', 'Disney+', 'Canal+'];
+    } catch {
+      return ['Netflix', 'Prime Video', 'Disney+', 'Canal+'];
+    }
+  });
+  const [onlyMyPlatforms, setOnlyMyPlatforms] = useState(false);
+
+  // Barre "EXCLURE CE QUI NOUS SAOULE CE SOIR"
+  const [excludedTags, setExcludedTags] = useState(() => {
+    try {
+      const saved = localStorage.getItem('bebs_family_exclusions');
+      return saved ? JSON.parse(saved) : ['lent'];
+    } catch {
+      return ['lent'];
+    }
+  });
+  const [showFiltersDrawer, setShowFiltersDrawer] = useState(true);
+
+  // Navigation 4 onglets principaux
+  const [activeTab, setActiveTab] = useState('quiz'); // 'quiz' | 'catalogue' | 'calibrate' | 'dna_deploy'
+
+  // Onglet 1 : Quiz du Soir (Assistant 8 Étapes -> Top 5 API TMDB)
+  const [quizStep, setQuizStep] = useState(0);
+  const [quizAnswers, setQuizAnswers] = useState({
+    format: 'ALL',
+    style: 'live',
+    language: 'fr',
+    mood: 'comedy',
+    pace: 'fast',
+    energy: 'feelgood',
+    duration: 'ALL',
+    availability: 'my_platforms'
+  });
+  const [quizResults, setQuizResults] = useState([]);
+  const [quizLoading, setQuizLoading] = useState(false);
+  const [quizPage, setQuizPage] = useState(1);
+  const [quizCompleted, setQuizCompleted] = useState(false);
+
+  // Onglet 2 : Explorer & Catalogue
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL' | 'pas_vu' | 'vu' | 'coups_de_coeur'
+  const [sortBy, setSortBy] = useState('match'); // 'match' | 'unseen' | 'popularity'
+  const [tmdbSearchResults, setTmdbSearchResults] = useState([]);
+  const [isSearchingTmdb, setIsSearchingTmdb] = useState(false);
+  const [importingId, setImportingId] = useState(null);
+
+  // Onglet 3 : Calibration 1-Clic
+  const [voterMode, setVoterMode] = useState('both'); // 'both' | 'malo' | 'momo'
+  const [swipeStep, setSwipeStep] = useState('ask');
+  const [skippedIds, setSkippedIds] = useState([]);
+
+  // Modale Fiche Détaillée façon CinéFamille
+  const [selectedItem, setSelectedItem] = useState(null);
+  const [detailMaloNote, setDetailMaloNote] = useState('');
+  const [detailMomoNote, setDetailMomoNote] = useState('');
+  const [detailComment, setDetailComment] = useState('');
+  const [showTrailer, setShowTrailer] = useState(false);
+  const [isEnrichingModal, setIsEnrichingModal] = useState(false);
+
+  // Export ZIP / JSON
+  const [isZipping, setIsZipping] = useState(false);
+  const [jsonImportText, setJsonImportText] = useState('');
+  const [showJsonImportBox, setShowJsonImportBox] = useState(false);
+
+  // Toast
+  const [toast, setToast] = useState(null);
+  const notify = (msg) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 3800);
+  };
+
+  // Sauvegarde locale automatique en miroir
+  useEffect(() => {
+    if (catalog.length > 0) {
+      try {
+        localStorage.setItem('bebs_family_catalog_backup', JSON.stringify(catalog));
+      } catch {}
+    }
+  }, [catalog]);
+
+  // --------------------------------------------------------------------------
+  // A. AUTHENTIFICATION FIREBASE
+  // --------------------------------------------------------------------------
+  useEffect(() => {
+    const initAuth = async () => {
+      try {
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+      } catch (err) {
+        console.error('Auth fallback localStorage:', err);
+        setOfflineMode(true);
+        try {
+          const cached = localStorage.getItem('bebs_family_catalog_backup');
+          setCatalog(cached ? JSON.parse(cached) : INITIAL_CATALOG);
+        } catch {
+          setCatalog(INITIAL_CATALOG);
+        }
+        setLoading(false);
+      }
+    };
+    initAuth();
+    const unsub = onAuthStateChanged(auth, (u) => setUser(u));
+    return () => unsub();
+  }, []);
+
+  // --------------------------------------------------------------------------
+  // B. SYNCHRONISATION TEMPS RÉEL FIRESTORE (COLLECTION bebs-family)
+  // --------------------------------------------------------------------------
+  useEffect(() => {
+    if (!user) return;
+    const colRef = collection(db, 'artifacts', appId, 'public', 'data', 'bebs-family');
+    const prefsDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family-prefs', 'shared');
+
+    const unsubPrefs = onSnapshot(
+      prefsDocRef,
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data();
+          if (data.tmdbApiKey) {
+            setTmdbApiKey(data.tmdbApiKey);
+            try {
+              localStorage.setItem('bebs_family_tmdb_key', data.tmdbApiKey);
+            } catch {}
+          }
+          if (Array.isArray(data.myPlatforms)) {
+            setMyPlatforms(data.myPlatforms);
+            try {
+              localStorage.setItem('bebs_family_platforms', JSON.stringify(data.myPlatforms));
+            } catch {}
+          }
+          if (Array.isArray(data.excludedTags)) {
+            setExcludedTags(data.excludedTags);
+            try {
+              localStorage.setItem('bebs_family_exclusions', JSON.stringify(data.excludedTags));
+            } catch {}
+          }
+        }
+      },
+      () => {}
+    );
+
+    const unsubCatalog = onSnapshot(
+      colRef,
+      async (snapshot) => {
+        if (snapshot.empty) {
+          try {
+            await Promise.all(
+              INITIAL_CATALOG.map((item) =>
+                setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family', item.id), item)
+              )
+            );
+          } catch (e) {
+            console.error('Seed error:', e);
+            setOfflineMode(true);
+            setCatalog(INITIAL_CATALOG);
+            setLoading(false);
+          }
+        } else {
+          const rows = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+          setCatalog(rows);
+          setLoading(false);
+        }
+      },
+      (err) => {
+        console.error('Snapshot error:', err);
+        setOfflineMode(true);
+        try {
+          const cached = localStorage.getItem('bebs_family_catalog_backup');
+          setCatalog(cached ? JSON.parse(cached) : INITIAL_CATALOG);
+        } catch {
+          setCatalog(INITIAL_CATALOG);
+        }
+        setLoading(false);
+      }
+    );
+
+    return () => {
+      unsubPrefs();
+      unsubCatalog();
+    };
+  }, [user]);
+
+  const syncPrefs = async (updates) => {
+    if (user && !offlineMode) {
+      try {
+        await setDoc(
+          doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family-prefs', 'shared'),
+          updates,
+          { merge: true }
+        );
+      } catch {}
+    }
+  };
+
+  const togglePlatform = (platId) => {
+    const next = myPlatforms.includes(platId)
+      ? myPlatforms.filter((p) => p !== platId)
+      : [...myPlatforms, platId];
+    setMyPlatforms(next);
+    try {
+      localStorage.setItem('bebs_family_platforms', JSON.stringify(next));
+    } catch {}
+    syncPrefs({ myPlatforms: next });
+  };
+
+  const toggleExclusion = (tagId) => {
+    const next = excludedTags.includes(tagId)
+      ? excludedTags.filter((t) => t !== tagId)
+      : [...excludedTags, tagId];
+    setExcludedTags(next);
+    try {
+      localStorage.setItem('bebs_family_exclusions', JSON.stringify(next));
+    } catch {}
+    syncPrefs({ excludedTags: next });
+  };
+
+  // --------------------------------------------------------------------------
+  // C. MOTEUR ADN & ENRICHISSEMENT DES SCORES
+  // --------------------------------------------------------------------------
+  const profileEngine = useMemo(() => computeDynamicEngine(catalog), [catalog]);
+
+  const enrichedCatalog = useMemo(() => {
+    return catalog.map((item) => ({
+      ...item,
+      scores: profileEngine.computeItemMatch(item)
+    }));
+  }, [catalog, profileEngine]);
+
+  const applyGlobalFilters = (list) => {
+    return list.filter((item) => {
+      if (onlyMyPlatforms && myPlatforms.length > 0) {
+        const itemPlats = item.plateformes || [];
+        const hasMatch = itemPlats.some((p) =>
+          myPlatforms.some((mp) => mp.toLowerCase() === p.toLowerCase())
+        );
+        if (!hasMatch) return false;
+      }
+
+      if (excludedTags.length > 0) {
+        const itemWarnings = item.warnings || [];
+        if (excludedTags.some((ex) => itemWarnings.includes(ex))) return false;
+        if (excludedTags.includes('lent') && item.da && item.da.rythme <= 2) return false;
+      }
+
+      return true;
+    });
+  };
+
+  // --------------------------------------------------------------------------
+  // D. INTÉGRATION OFFICIELLE API TMDB + HYDRATATION AUTO DES AFFICHES HD
+  // --------------------------------------------------------------------------
+  const fetchFullTmdbItem = async (tmdbId, mediaType, apiKeyToUse) => {
+    const key = apiKeyToUse || tmdbApiKey;
+    if (!key) return null;
+    try {
+      const url = `https://api.themoviedb.org/3/${mediaType}/${tmdbId}?api_key=${encodeURIComponent(
+        key
+      )}&language=fr-FR&append_to_response=credits,videos,watch/providers`;
+      const res = await fetch(url);
+      if (!res.ok) return null;
+      const d = await res.json();
+
+      const titre = mediaType === 'movie' ? d.title : d.name;
+      const dateStr = mediaType === 'movie' ? d.release_date : d.first_air_date;
+      const annee = dateStr ? parseInt(dateStr.slice(0, 4), 10) : 2024;
+
+      let duree = '1h45';
+      let dureeMin = 105;
+      if (mediaType === 'movie' && d.runtime) {
+        dureeMin = d.runtime;
+        const h = Math.floor(d.runtime / 60);
+        const m = d.runtime % 60;
+        duree = `${h}h${m < 10 ? '0' : ''}${m}`;
+      } else if (mediaType === 'tv') {
+        const seasons = d.number_of_seasons || 1;
+        duree = `${seasons} saison${seasons > 1 ? 's' : ''}`;
+        dureeMin = 45;
+      }
+
+      const genres = (d.genres || []).map((g) => g.name).slice(0, 3);
+      if (d.original_language === 'fr' && !genres.includes('Comédie française')) {
+        genres.push('Comédie française');
+      }
+
+      const directorObj = (d.credits?.crew || []).find((c) => c.job === 'Director');
+      const realisateur =
+        directorObj?.name || (d.created_by && d.created_by[0]?.name) || 'Réalisation internationale';
+
+      const casting = (d.credits?.cast || []).slice(0, 5).map((c) => c.name);
+
+      const videos = d.videos?.results || [];
+      const trailer =
+        videos.find((v) => v.site === 'YouTube' && v.type === 'Trailer') ||
+        videos.find((v) => v.site === 'YouTube');
+      const trailerYoutubeKey = trailer ? trailer.key : null;
+
+      const frProviders = d['watch/providers']?.results?.FR?.flatrate || [];
+      const mappedPlatforms = [];
+      frProviders.forEach((p) => {
+        const name = p.provider_name.toLowerCase();
+        if (name.includes('netflix') && !mappedPlatforms.includes('Netflix')) mappedPlatforms.push('Netflix');
+        else if ((name.includes('amazon') || name.includes('prime')) && !mappedPlatforms.includes('Prime Video')) mappedPlatforms.push('Prime Video');
+        else if (name.includes('canal') && !mappedPlatforms.includes('Canal+')) mappedPlatforms.push('Canal+');
+        else if (name.includes('disney') && !mappedPlatforms.includes('Disney+')) mappedPlatforms.push('Disney+');
+        else if (name.includes('max') && !mappedPlatforms.includes('Max')) mappedPlatforms.push('Max');
+        else if ((name.includes('ocs') || name.includes('ciné+')) && !mappedPlatforms.includes('Ciné+ OCS')) mappedPlatforms.push('Ciné+ OCS');
+        else if (name.includes('apple') && !mappedPlatforms.includes('Apple TV+')) mappedPlatforms.push('Apple TV+');
+        else if (name.includes('arte') && !mappedPlatforms.includes('Arte')) mappedPlatforms.push('Arte');
+        else if (name.includes('paramount') && !mappedPlatforms.includes('Paramount+')) mappedPlatforms.push('Paramount+');
+      });
+
+      const gJoined = genres.join(' ').toLowerCase();
+      let ambiance = 'Comédie rythmée';
+      let da = { rythme: 4, emotion: 3, humour: 3, doudou: 3 };
+      const warnings = [];
+
+      if (gJoined.includes('comédie') && gJoined.includes('drame')) {
+        ambiance = 'Émotion & Famille';
+        da = { rythme: 4, emotion: 5, humour: 4, doudou: 4 };
+      } else if (gJoined.includes('comédie')) {
+        ambiance = 'Soleil & Bande de potes';
+        da = { rythme: 4, emotion: 3, humour: 5, doudou: 4 };
+      } else if (gJoined.includes('thriller') || gJoined.includes('crime') || gJoined.includes('horreur')) {
+        ambiance = 'Suspense & Évasion';
+        da = { rythme: 5, emotion: 2, humour: 1, doudou: 1 };
+        if (gJoined.includes('horreur')) warnings.push('violent');
+      } else if (gJoined.includes('science-fiction') || gJoined.includes('aventure')) {
+        ambiance = 'Suspense & Évasion';
+        da = { rythme: 4, emotion: 4, humour: 2, doudou: 2 };
+      } else if (gJoined.includes('drame') || gJoined.includes('romance')) {
+        ambiance = 'Émotion & Famille';
+        da = { rythme: 3, emotion: 5, humour: 2, doudou: 4 };
+      } else if (gJoined.includes('animation') || gJoined.includes('familial')) {
+        ambiance = 'Doudou facile à suivre';
+        da = { rythme: 4, emotion: 4, humour: 4, doudou: 5 };
+      }
+
+      return {
+        tmdbId: d.id,
+        tmdbMediaType: mediaType,
+        titre,
+        type: mediaType === 'movie' ? 'Film' : 'Série',
+        annee,
+        duree,
+        dureeMin,
+        realisateur,
+        casting,
+        genres: genres.length > 0 ? genres : ['Cinéma'],
+        plateformes: mappedPlatforms.length > 0 ? mappedPlatforms : ['Canal+', 'Prime Video'],
+        ambiance,
+        warnings,
+        synopsis: d.overview || 'Synopsis français disponible sur TMDB.',
+        posterUrl: d.poster_path ? `https://image.tmdb.org/t/p/w500${d.poster_path}` : null,
+        backdropUrl: d.backdrop_path ? `https://image.tmdb.org/t/p/w1280${d.backdrop_path}` : null,
+        tmdbVote: d.vote_average ? Number(d.vote_average.toFixed(1)) : null,
+        trailerYoutubeKey,
+        da
+      };
+    } catch (err) {
+      console.error('TMDB detail error:', err);
+      return null;
+    }
+  };
+
+  // Hydratation automatique silencieuse des affiches HD dès l'ouverture
+  useEffect(() => {
+    if (loading || !tmdbApiKey || catalog.length === 0 || autoHydratedRef.current) return;
+    const missing = catalog.filter((c) => !c.posterUrl);
+    if (missing.length === 0) return;
+
+    autoHydratedRef.current = true;
+    (async () => {
+      for (const item of missing) {
+        try {
+          const sType = item.type === 'Série' ? 'tv' : 'movie';
+          const res = await fetch(
+            `https://api.themoviedb.org/3/search/${sType}?api_key=${encodeURIComponent(
+              tmdbApiKey
+            )}&language=fr-FR&query=${encodeURIComponent(item.titre)}`
+          );
+          const data = await res.json();
+          const hit = (data.results || [])[0];
+          if (hit) {
+            const full = await fetchFullTmdbItem(hit.id, sType, tmdbApiKey);
+            if (full && full.posterUrl) {
+              const updates = {
+                posterUrl: full.posterUrl,
+                backdropUrl: full.backdropUrl,
+                trailerYoutubeKey: full.trailerYoutubeKey,
+                tmdbVote: full.tmdbVote,
+                casting: full.casting?.length ? full.casting : item.casting
+              };
+              if (user && !offlineMode) {
+                await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family', item.id), updates);
+              } else {
+                setCatalog((prev) => prev.map((x) => (x.id === item.id ? { ...x, ...updates } : x)));
+              }
+            }
+          }
+        } catch {}
+      }
+    })();
+  }, [loading, tmdbApiKey, catalog, user, offlineMode]);
+
+  // Aspiration massive depuis TMDB (films & séries populaires en France + affiches HD)
+  const handleMassImportFromTmdb = async (explicitKey) => {
+    const key = explicitKey || tmdbApiKey;
+    if (!key) {
+      setShowTmdbModal(true);
+      return;
+    }
+
+    setIsMassImportingTmdb(true);
+    notify('⚡ Aspiration TMDB : récupération des pépites FR & affiches HD...');
+
+    try {
+      const endpoints = [
+        `https://api.themoviedb.org/3/discover/movie?api_key=${encodeURIComponent(
+          key
+        )}&language=fr-FR&region=FR&watch_region=FR&with_original_language=fr&with_genres=35,18&sort_by=popularity.desc&vote_count.gte=50&page=1`,
+        `https://api.themoviedb.org/3/discover/tv?api_key=${encodeURIComponent(
+          key
+        )}&language=fr-FR&watch_region=FR&with_original_language=fr&with_genres=35,18&sort_by=popularity.desc&vote_count.gte=30&page=1`,
+        `https://api.themoviedb.org/3/trending/all/week?api_key=${encodeURIComponent(
+          key
+        )}&language=fr-FR&region=FR`
+      ];
+
+      const collectedRaw = [];
+      for (const ep of endpoints) {
+        try {
+          const r = await fetch(ep);
+          const json = await r.json();
+          const isTvEp = ep.includes('/discover/tv');
+          const isMovieEp = ep.includes('/discover/movie');
+          (json.results || []).slice(0, 12).forEach((entry) => {
+            const mType = entry.media_type || (isTvEp ? 'tv' : isMovieEp ? 'movie' : 'movie');
+            if (mType === 'movie' || mType === 'tv') {
+              collectedRaw.push({ id: entry.id, media_type: mType });
+            }
+          });
+        } catch {}
+      }
+
+      const uniqueRaw = [];
+      const seenKeys = new Set();
+      collectedRaw.forEach((r) => {
+        const k = `${r.media_type}-${r.id}`;
+        if (!seenKeys.has(k)) {
+          seenKeys.add(k);
+          uniqueRaw.push(r);
+        }
+      });
+
+      let addedCount = 0;
+      for (const raw of uniqueRaw.slice(0, 24)) {
+        const docId = `tmdb-${raw.media_type}-${raw.id}`;
+        if (catalog.some((c) => c.id === docId)) continue;
+        const full = await fetchFullTmdbItem(raw.id, raw.media_type, key);
+        if (!full || !full.posterUrl) continue;
+        if (catalog.some((c) => c.titre.toLowerCase() === full.titre.toLowerCase())) continue;
+
+        const newDoc = {
+          ...full,
+          id: docId,
+          statut: 'pas_vu',
+          noteMalo: null,
+          noteMomo: null,
+          commentaire: ''
+        };
+
+        if (user && !offlineMode) {
+          await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family', docId), newDoc);
+        } else {
+          setCatalog((prev) => [newDoc, ...prev]);
+        }
+        addedCount += 1;
+      }
+
+      notify(`🎉 +${addedCount} nouvelles pépites TMDB avec affiches HD ajoutées à Bebs Family !`);
+    } catch (err) {
+      console.error(err);
+      notify('Erreur lors de la synchronisation TMDB.');
+    } finally {
+      setIsMassImportingTmdb(false);
+    }
+  };
+
+  const handleSaveTmdbKey = async (e) => {
+    e.preventDefault();
+    const cleaned = tmdbKeyInput.trim() || DEFAULT_TMDB_API_KEY;
+    setTmdbApiKey(cleaned);
+    try {
+      localStorage.setItem('bebs_family_tmdb_key', cleaned);
+    } catch {}
+    await syncPrefs({ tmdbApiKey: cleaned });
+    setShowTmdbModal(false);
+    handleMassImportFromTmdb(cleaned);
+  };
+
+  // Recherche en direct sur TMDB dans l'onglet Catalogue
+  useEffect(() => {
+    if (!tmdbApiKey || searchQuery.trim().length < 2 || activeTab !== 'catalogue') {
+      setTmdbSearchResults([]);
+      return;
+    }
+
+    const timer = setTimeout(async () => {
+      setIsSearchingTmdb(true);
+      try {
+        const res = await fetch(
+          `https://api.themoviedb.org/3/search/multi?api_key=${encodeURIComponent(
+            tmdbApiKey
+          )}&language=fr-FR&query=${encodeURIComponent(searchQuery.trim())}&include_adult=false`
+        );
+        const data = await res.json();
+        const filtered = (data.results || [])
+          .filter((r) => r.media_type === 'movie' || r.media_type === 'tv')
+          .slice(0, 8);
+        setTmdbSearchResults(filtered);
+      } catch {}
+      setIsSearchingTmdb(false);
+    }, 350);
+
+    return () => clearTimeout(timer);
+  }, [searchQuery, tmdbApiKey, activeTab]);
+
+  const handleImportSingleTmdb = async (rawResult, markWatched = false) => {
+    setImportingId(rawResult.id);
+    const full = await fetchFullTmdbItem(rawResult.id, rawResult.media_type);
+    if (!full) {
+      setImportingId(null);
+      notify('Impossible de charger la fiche TMDB.');
+      return;
+    }
+
+    const docId = `tmdb-${rawResult.media_type}-${rawResult.id}`;
+    const existing = catalog.find((c) => c.id === docId || c.titre.toLowerCase() === full.titre.toLowerCase());
+    if (existing) {
+      setImportingId(null);
+      openDetailModal(existing);
+      return;
+    }
+
+    const newItem = {
+      ...full,
+      id: docId,
+      statut: markWatched ? 'vu' : 'pas_vu',
+      noteMalo: markWatched ? 'trop_bien' : null,
+      noteMomo: markWatched ? 'trop_bien' : null,
+      commentaire: ''
+    };
+
+    try {
+      if (user && !offlineMode) {
+        await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family', docId), newItem);
+      } else {
+        setCatalog((prev) => [newItem, ...prev]);
+      }
+      notify(`🎬 "${newItem.titre}" ajouté à Bebs Family !`);
+      if (markWatched) openDetailModal(newItem);
+    } catch {}
+    setImportingId(null);
+  };
+
+  // --------------------------------------------------------------------------
+  // E. MODALE FICHE DÉTAILLÉE FAÇON CINÉFAMILLE
+  // --------------------------------------------------------------------------
+  const openDetailModal = async (item) => {
+    setSelectedItem(item);
+    setDetailMaloNote(item.noteMalo || '');
+    setDetailMomoNote(item.noteMomo || '');
+    setDetailComment(item.commentaire || '');
+    setShowTrailer(false);
+
+    if (tmdbApiKey && !item.posterUrl) {
+      setIsEnrichingModal(true);
+      try {
+        const sType = item.type === 'Série' ? 'tv' : 'movie';
+        const res = await fetch(
+          `https://api.themoviedb.org/3/search/${sType}?api_key=${encodeURIComponent(
+            tmdbApiKey
+          )}&language=fr-FR&query=${encodeURIComponent(item.titre)}`
+        );
+        const data = await res.json();
+        const hit = (data.results || [])[0];
+        if (hit) {
+          const full = await fetchFullTmdbItem(hit.id, sType);
+          if (full) {
+            const updates = {
+              posterUrl: full.posterUrl,
+              backdropUrl: full.backdropUrl,
+              trailerYoutubeKey: full.trailerYoutubeKey,
+              tmdbVote: full.tmdbVote,
+              casting: full.casting?.length ? full.casting : item.casting,
+              realisateur: full.realisateur || item.realisateur
+            };
+            const merged = { ...item, ...updates };
+            setSelectedItem(merged);
+            if (user && !offlineMode) {
+              await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family', item.id), updates);
+            } else {
+              setCatalog((prev) => prev.map((x) => (x.id === item.id ? merged : x)));
+            }
+          }
+        }
+      } catch {}
+      setIsEnrichingModal(false);
+    }
+  };
+
+  const handleSaveDetailModal = async () => {
+    if (!selectedItem) return;
+    const hasVote = Boolean(detailMaloNote || detailMomoNote);
+    const updates = {
+      statut: hasVote ? 'vu' : 'pas_vu',
+      noteMalo: detailMaloNote || null,
+      noteMomo: detailMomoNote || null,
+      commentaire: detailComment.trim()
+    };
+
+    try {
+      if (user && !offlineMode) {
+        await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family', selectedItem.id), updates);
+      } else {
+        setCatalog((prev) => prev.map((x) => (x.id === selectedItem.id ? { ...x, ...updates } : x)));
+      }
+      setSelectedItem((prev) => ({ ...prev, ...updates }));
+      notify(`💾 Avis enregistrés pour "${selectedItem.titre}" !`);
+    } catch {}
+  };
+
+  // --------------------------------------------------------------------------
+  // F. LISTES FILTRÉES POUR CATALOGUE & CALIBRATION
+  // --------------------------------------------------------------------------
+  const catalogueList = useMemo(() => {
+    const base = applyGlobalFilters(enrichedCatalog);
+    return base
+      .filter((item) => {
+        if (statusFilter === 'pas_vu' && item.statut !== 'pas_vu') return false;
+        if (statusFilter === 'vu' && item.statut !== 'vu') return false;
+        if (statusFilter === 'coups_de_coeur') {
+          if (item.noteMalo !== 'trop_bien' && item.noteMomo !== 'trop_bien') return false;
+        }
+        if (searchQuery.trim()) {
+          const q = searchQuery.toLowerCase();
+          const inTitle = item.titre.toLowerCase().includes(q);
+          const inGenres = (item.genres || []).some((g) => g.toLowerCase().includes(q));
+          const inCast = (item.casting || []).some((c) => c.toLowerCase().includes(q));
+          const inPlats = (item.plateformes || []).some((p) => p.toLowerCase().includes(q));
+          if (!inTitle && !inGenres && !inCast && !inPlats) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        if (sortBy === 'unseen') {
+          if (a.statut !== b.statut) return a.statut === 'pas_vu' ? -1 : 1;
+          return b.scores.matchTotal - a.scores.matchTotal;
+        }
+        if (sortBy === 'popularity') {
+          return (b.tmdbVote || 7.5) - (a.tmdbVote || 7.5);
+        }
+        return b.scores.matchTotal - a.scores.matchTotal;
+      });
+  }, [enrichedCatalog, onlyMyPlatforms, myPlatforms, excludedTags, statusFilter, searchQuery, sortBy]);
+
+  const swipeQueue = useMemo(() => {
+    return enrichedCatalog.filter((item) => {
+      if (voterMode === 'both' && item.statut === 'vu' && item.noteMalo && item.noteMomo) return false;
+      if (voterMode === 'malo' && item.noteMalo) return false;
+      if (voterMode === 'momo' && item.noteMomo) return false;
+      return true;
+    });
+  }, [enrichedCatalog, voterMode]);
+
+  const currentSwipeCard = useMemo(() => {
+    if (swipeQueue.length === 0) return null;
+    const unskipped = swipeQueue.filter((i) => !skippedIds.includes(i.id));
+    return unskipped.length > 0 ? unskipped[0] : swipeQueue[0];
+  }, [swipeQueue, skippedIds]);
+
+  const handleSwipeRate = async (reactionId) => {
+    if (!currentSwipeCard) return;
+    const item = currentSwipeCard;
+    const updates = { statut: 'vu' };
+    if (voterMode === 'both') {
+      updates.noteMalo = reactionId;
+      updates.noteMomo = reactionId;
+    } else if (voterMode === 'malo') {
+      updates.noteMalo = reactionId;
+    } else {
+      updates.noteMomo = reactionId;
+    }
+
+    try {
+      if (user && !offlineMode) {
+        await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family', item.id), updates);
+      } else {
+        setCatalog((prev) => prev.map((x) => (x.id === item.id ? { ...x, ...updates } : x)));
+      }
+      const r = REACTION_MAP[reactionId];
+      notify(`${r.emoji} "${item.titre}" calibré (${r.label}) !`);
+    } catch {}
+    setSwipeStep('ask');
+  };
+
+  // --------------------------------------------------------------------------
+  // G. EXPORT / IMPORT JSON & GÉNÉRATION ZIP COMPLET BEBS FAMILY
+  // --------------------------------------------------------------------------
+  const handleExportJson = () => {
+    const data = {
+      exportedAt: new Date().toISOString(),
+      app: 'Bebs Family',
+      url: 'https://bebs-cine-family.vercel.app',
+      myPlatforms,
+      excludedTags,
+      items: enrichedCatalog
+    };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'bdd_bebs_family.json';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    notify('📥 Fichier bdd_bebs_family.json téléchargé !');
+  };
+
+  const handleImportJson = async () => {
+    try {
+      const parsed = JSON.parse(jsonImportText);
+      const list = Array.isArray(parsed) ? parsed : parsed.items || parsed.catalogue || [];
+      if (list.length === 0) {
+        notify('Aucun film trouvé dans ce JSON.');
+        return;
+      }
+      for (const item of list) {
+        const id = item.id || `import-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const cleanItem = { ...item, id };
+        if (user && !offlineMode) {
+          await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family', id), cleanItem);
+        } else {
+          setCatalog((prev) => {
+            const exists = prev.some((p) => p.id === id);
+            return exists ? prev.map((p) => (p.id === id ? cleanItem : p)) : [cleanItem, ...prev];
+          });
+        }
+      }
+      setJsonImportText('');
+      setShowJsonImportBox(false);
+      notify(`✅ ${list.length} films/séries fusionnés dans Bebs Family !`);
+    } catch (err) {
+      notify('JSON invalide. Vérifie le format collé.');
+    }
+  };
+
+  const handleDownloadProjectZip = async () => {
+    setIsZipping(true);
+    try {
+      if (!window.JSZip) {
+        await new Promise((resolve, reject) => {
+          const script = document.createElement('script');
+          script.src = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
+          script.onload = resolve;
+          script.onerror = reject;
+          document.head.appendChild(script);
+        });
+      }
+
+      const zip = new window.JSZip();
+
+      zip.file(
+        'package.json',
+        JSON.stringify(
+          {
+            name: 'bebs-family',
+            private: true,
+            version: '1.0.0',
+            type: 'module',
+            scripts: {
+              dev: 'vite',
+              build: 'vite build',
+              preview: 'vite preview'
+            },
+            dependencies: {
+              firebase: '^11.0.0',
+              'lucide-react': '^0.460.0',
+              react: '^18.3.1',
+              'react-dom': '^18.3.1'
+            },
+            devDependencies: {
+              '@vitejs/plugin-react': '^4.3.3',
+              vite: '^6.0.0'
+            }
+          },
+          null,
+          2
+        )
+      );
+
+      zip.file(
+        'vite.config.js',
+        `import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+
+export default defineConfig({
+  plugins: [react()],
+});
+`
+      );
+
+      zip.file(
+        'index.html',
+        `<!DOCTYPE html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Bebs Family — Le salon cinéma de Malo & Momo</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+  </head>
+  <body class="bg-[#FAF6F0] text-[#2B2620] antialiased">
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>
+`
+      );
+
+      zip.file(
+        'src/main.jsx',
+        `import React from 'react';
+import ReactDOM from 'react-dom/client';
+import App from './App.jsx';
+
+ReactDOM.createRoot(document.getElementById('root')).render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>
+);
+`
+      );
+
+      zip.file(
+        'src/data/bdd_bebs_family.json',
+        JSON.stringify(
+          {
+            exportedAt: new Date().toISOString(),
+            app: 'Bebs Family',
+            url: 'https://bebs-cine-family.vercel.app',
+            tmdbApiKey,
+            myPlatforms,
+            excludedTags,
+            items: enrichedCatalog
+          },
+          null,
+          2
+        )
+      );
+
+      zip.file(
+        'src/App.jsx',
+        `import React, { useState, useMemo } from 'react';
 import bdd from './data/bdd_bebs_family.json';
 
-const TMDB_KEY = '6774bdb74b5ab7f8c7106566902e9dcf';
+const TMDB_KEY = '${tmdbApiKey}';
 
 export default function App() {
   const [items, setItems] = useState(bdd.items || []);
@@ -37,7 +1710,7 @@ export default function App() {
             <button
               key={st}
               onClick={() => setStatus(st)}
-              className={`px-4 py-2 rounded-xl text-xs font-bold ${status === st ? 'bg-[#C85A32] text-white' : 'bg-white border border-[#E8DFD3]'}`}
+              className={\`px-4 py-2 rounded-xl text-xs font-bold \${status === st ? 'bg-[#C85A32] text-white' : 'bg-white border border-[#E8DFD3]'}\`}
             >
               {st === 'pas_vu' ? 'À voir' : st === 'vu' ? 'Déjà vus' : 'Tout'}
             </button>
@@ -62,6 +1735,1528 @@ export default function App() {
           ))}
         </div>
       </div>
+    </div>
+  );
+}
+`
+      );
+
+      zip.file(
+        'README.md',
+        `# 🍿 Bebs Family (https://bebs-cine-family.vercel.app)
+
+Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officielle TMDB et synchronisée en temps réel.
+
+## 1. Déploiement sur Vercel en 2 minutes
+1. Dépose les fichiers de ce dossier dans un dépôt GitHub (\`bebs-cine-family\`).
+2. Va sur **[vercel.com](https://vercel.com)** → **Add New Project** → sélectionne \`bebs-cine-family\` → **Deploy**.
+3. Ton application est accessible sur **https://bebs-cine-family.vercel.app** !
+
+## 2. Synchronisation temps réel Firebase
+1. Crée un projet gratuit sur **[console.firebase.google.com](https://console.firebase.google.com)**.
+2. Active **Authentication (Anonyme)** et **Firestore Database**.
+3. Copie ta \`firebaseConfig\` dans \`src/App.jsx\`.
+`
+      );
+
+      const blob = await zip.generateAsync({ type: 'blob' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'bebs-family.zip';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      notify('📦 Projet complet bebs-family.zip téléchargé !');
+    } catch (err) {
+      console.error(err);
+      notify('Erreur lors de la création du ZIP.');
+    } finally {
+      setIsZipping(false);
+    }
+  };
+
+  // ============================================================================
+  // 7. ÉCRAN DE CHARGEMENT DOUX
+  // ============================================================================
+  if (loading) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-[#FAF6F0] text-[#2B2620]">
+        <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#C85A32] text-white shadow-lg">
+          <Film className="h-7 w-7 animate-pulse" />
+        </div>
+        <p className="mt-4 text-sm font-bold text-[#7A7167]">
+          Ouverture de Bebs Family...
+        </p>
+      </div>
+    );
+  }
+
+  // ============================================================================
+  // 8. RENDU PRINCIPAL (DESIGN COCON CINÉFAMILLE : BEBS FAMILY)
+  // ============================================================================
+  return (
+    <div className="min-h-screen bg-[#FAF6F0] text-[#2B2620] selection:bg-[#C85A32]/20">
+      {/* TOAST NOTIFICATION */}
+      {toast && (
+        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-2xl border border-[#E8DFD3] bg-[#2B2620] px-4 py-3 text-xs font-bold text-white shadow-2xl sm:text-sm">
+          <Sparkles className="h-4 w-4 shrink-0 text-[#E07A5F]" />
+          <span>{toast}</span>
+        </div>
+      )}
+
+      {/* ====================================================================== */}
+      {/* HEADER BEBS FAMILY + BARRES DE FILTRES GLOBAUX                         */}
+      {/* ====================================================================== */}
+      <header className="sticky top-0 z-30 border-b border-[#E8DFD3] bg-[#FAF6F0]/95 backdrop-blur-md">
+        <div className="mx-auto max-w-6xl px-4 py-3.5">
+          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+            <div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className="text-2xl font-black tracking-tight text-[#2B2620] sm:text-[26px]">
+                  Bebs <span className="text-[#C85A32]">Family</span>
+                </h1>
+                <a
+                  href="https://bebs-cine-family.vercel.app"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="rounded-full border border-[#E8DFD3] bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#7A7167] hover:border-[#C85A32] hover:text-[#C85A32]"
+                >
+                  bebs-cine-family.vercel.app
+                </a>
+                <span className="rounded-full border border-[#3D6B52]/30 bg-[#3D6B52]/10 px-2.5 py-0.5 text-[11px] font-extrabold text-[#3D6B52]">
+                  {catalog.length} titres • {profileEngine.watchedCount} calibrés
+                </span>
+              </div>
+              <p className="mt-0.5 text-xs text-[#7A7167]">
+                Le salon cinéma de <strong>Malo & Momo</strong> • Synchronisé en temps réel pour vos soirées.
+              </p>
+            </div>
+
+            {/* Indicateur API TMDB Connectée + Aspiration */}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={() => handleMassImportFromTmdb()}
+                disabled={isMassImportingTmdb}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#3D6B52] px-3.5 py-2 text-xs font-extrabold text-white shadow-2xs transition hover:bg-[#315742] disabled:opacity-50"
+              >
+                {isMassImportingTmdb ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Chargement TMDB...
+                  </>
+                ) : (
+                  <>
+                    <Zap className="h-3.5 w-3.5" />
+                    + Pépites TMDB FR
+                  </>
+                )}
+              </button>
+
+              <button
+                onClick={() => {
+                  setTmdbKeyInput(tmdbApiKey);
+                  setShowTmdbModal(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#3D6B52]/40 bg-[#3D6B52]/10 px-3 py-2 text-xs font-extrabold text-[#3D6B52] transition hover:bg-[#3D6B52]/20"
+              >
+                <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                <span>API TMDB Connectée</span>
+              </button>
+
+              <button
+                onClick={() => setShowFiltersDrawer((v) => !v)}
+                className="inline-flex items-center gap-1 rounded-xl border border-[#E8DFD3] bg-white px-3 py-2 text-xs font-bold text-[#5C544B] hover:border-[#C85A32]"
+                title="Afficher/Masquer Mes Plateformes & Exclusions"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5 text-[#C85A32]" />
+                <span className="hidden sm:inline">Filtres</span>
+              </button>
+            </div>
+          </div>
+
+          {/* BARRES "MES PLATEFORMES" & "EXCLURE CE QUI NOUS SAOULE CE SOIR" */}
+          {showFiltersDrawer && (
+            <div className="mt-3 space-y-2.5 rounded-2xl border border-[#E8DFD3] bg-white/90 p-3 shadow-2xs">
+              {/* Ligne 1 : MES PLATEFORMES */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 text-[10px] font-black uppercase tracking-wider text-[#7A7167]">
+                  MES PLATEFORMES :
+                </span>
+                {STREAMING_PLATFORMS.map((plat) => {
+                  const active = myPlatforms.includes(plat.id);
+                  return (
+                    <button
+                      key={plat.id}
+                      onClick={() => togglePlatform(plat.id)}
+                      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition ${
+                        active
+                          ? `${plat.bg} ${plat.text} shadow-2xs ring-2 ring-[#2B2620]/15`
+                          : 'border border-[#E8DFD3] bg-[#FAF6F0] text-[#7A7167] opacity-65 hover:opacity-100'
+                      }`}
+                    >
+                      <span>{plat.id}</span>
+                    </button>
+                  );
+                })}
+
+                <button
+                  onClick={() => setOnlyMyPlatforms((v) => !v)}
+                  className={`ml-auto rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition ${
+                    onlyMyPlatforms
+                      ? 'border-[#C85A32] bg-[#C85A32] text-white'
+                      : 'border-[#E8DFD3] bg-[#FAF6F0] text-[#5C544B] hover:border-[#C85A32]'
+                  }`}
+                >
+                  {onlyMyPlatforms ? '✓ Uniquement mes plateformes' : 'Filtrer sur mes abos'}
+                </button>
+              </div>
+
+              {/* Ligne 2 : EXCLURE CE QUI NOUS SAOULE CE SOIR */}
+              <div className="flex flex-wrap items-center gap-1.5 border-t border-[#F0E9DF] pt-2">
+                <span className="mr-1 text-[10px] font-black uppercase tracking-wider text-[#7A7167]">
+                  EXCLURE CE QUI NOUS SAOULE CE SOIR :
+                </span>
+                {EXCLUSION_TAGS.map((tag) => {
+                  const excluded = excludedTags.includes(tag.id);
+                  return (
+                    <button
+                      key={tag.id}
+                      onClick={() => toggleExclusion(tag.id)}
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold transition ${
+                        excluded
+                          ? 'border-rose-300 bg-rose-50 text-rose-800 line-through'
+                          : 'border-[#E8DFD3] bg-[#FAF6F0] text-[#5C544B] hover:border-[#C85A32]/50'
+                      }`}
+                    >
+                      <span>{tag.emoji}</span>
+                      <span>{tag.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* NAVIGATION 4 ONGLETS PILULES */}
+          <nav className="mt-3 flex gap-2 overflow-x-auto pb-0.5 no-scrollbar">
+            {[
+              { id: 'quiz', label: '🧭 Quiz du Soir (Top 5 API)', count: null },
+              { id: 'catalogue', label: '🎬 Explorer & Catalogue', count: catalogueList.length },
+              { id: 'calibrate', label: '⚡ Calibration 1-Clic', count: swipeQueue.length },
+              { id: 'dna_deploy', label: '🧬 Notre ADN & Déployer ZIP', count: null }
+            ].map((tab) => {
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`flex shrink-0 items-center gap-2 rounded-full border px-4 py-2 text-xs font-extrabold transition ${
+                    active
+                      ? 'border-[#C85A32] bg-[#C85A32] text-white shadow-2xs'
+                      : 'border-[#E8DFD3] bg-white text-[#5C544B] hover:border-[#C85A32]/50 hover:text-[#2B2620]'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  {tab.count !== null && (
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] ${
+                        active ? 'bg-white/25 text-white' : 'bg-[#F5EFE6] text-[#7A7167]'
+                      }`}
+                    >
+                      {tab.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+      </header>
+
+      {/* ====================================================================== */}
+      {/* CONTENU PRINCIPAL                                                      */}
+      {/* ====================================================================== */}
+      <main className="mx-auto max-w-6xl px-4 py-6">
+        {/* ==================================================================== */}
+        {/* ONGLET 1 : 🧭 QUIZ DU SOIR (8 ÉTAPES -> TOP 5 SUR TOUTE L'API TMDB)  */}
+        {/* ==================================================================== */}
+        {activeTab === 'quiz' && (() => {
+          const QUIZ_STEPS = [
+            {
+              key: 'format',
+              title: '1. On part sur quel format ce soir ?',
+              subtitle: 'Un bon film bouclé en une soirée ou une série addictive à dévorer ?',
+              options: [
+                { value: 'movie', emoji: '🎬', label: 'Un Film', desc: 'Une histoire complète ce soir' },
+                { value: 'tv', emoji: '📺', label: 'Une Série', desc: 'Épisodes courts & rebondissements' },
+                { value: 'ALL', emoji: '🤷‍♂️', label: 'Peu importe', desc: 'Les deux nous vont très bien' }
+              ]
+            },
+            {
+              key: 'style',
+              title: '2. Prise de vue réelle ou animation ?',
+              subtitle: 'Pour filtrer instantanément les dessins animés ou au contraire les privilégier.',
+              options: [
+                { value: 'live', emoji: '🎥', label: 'Prise de vue réelle', desc: 'Vrais acteurs (Live-action)' },
+                { value: 'animation', emoji: '🎨', label: 'Animation / Dessin animé', desc: 'Pixar, Ghibli, animation adulte...' },
+                { value: 'ALL', emoji: '🤷‍♂️', label: 'Peu importe', desc: 'Tout est permis' }
+              ]
+            },
+            {
+              key: 'language',
+              title: '3. Quelle langue / ambiance culturelle ?',
+              subtitle: 'Interroge directement la langue originale sur toute la base TMDB.',
+              options: [
+                { value: 'fr', emoji: '🇫🇷', label: 'Français', desc: 'Cinéma & séries francophones' },
+                { value: 'en', emoji: '🇺🇸', label: 'Anglais / US-UK', desc: 'Productions internationales anglophones' },
+                { value: 'ALL', emoji: '🌍', label: 'Tout le catalogue', desc: 'Toutes les origines du monde' }
+              ]
+            },
+            {
+              key: 'mood',
+              title: '4. Quel est le mood principal du soir ?',
+              subtitle: 'Choisissez l’émotion dominante recherchée par Malo & Momo.',
+              options: [
+                { value: 'comedy', emoji: '😂', label: 'Comédie & Rires', desc: 'Humour de bande, dialogues qui fusent' },
+                { value: 'emotion', emoji: '❤️', label: 'Émotion & Relations', desc: 'Famille, amitié, sincérité' },
+                { value: 'thriller', emoji: '⚡', label: 'Thriller & Suspense', desc: 'Tension, braquage, enquête' },
+                { value: 'scifi', emoji: '✨', label: 'Aventure & SF', desc: 'Évasion totale & grands voyages' }
+              ]
+            },
+            {
+              key: 'pace',
+              title: '5. Quel rythme vous voulez ?',
+              subtitle: 'Pour éviter les démarrages trop mous façon Mascarade.',
+              options: [
+                { value: 'fast', emoji: '🚀', label: 'Nerveux dès le début', desc: 'Zéro temps mort dès les 5 premières minutes' },
+                { value: 'sunny', emoji: '☀️', label: 'Fluide & solaire', desc: 'Agréable, rythmé et lumineux' },
+                { value: 'slow_ok', emoji: '🛋️', label: 'Posé accepté', desc: 'On a le temps de se laisser porter' }
+              ]
+            },
+            {
+              key: 'energy',
+              title: '6. Quelle énergie émotionnelle ?',
+              subtitle: 'Le filtre spécial pour combler à la fois Malo et Momo.',
+              options: [
+                { value: 'feelgood', emoji: '🧸', label: 'Doudou Feel-good', desc: 'Zéro prise de tête, on ressort le sourire' },
+                { value: 'human_drama', emoji: '🎭', label: 'Drame humain touchant', desc: 'Façon Les Petits Mouchoirs ou En fanfare' },
+                { value: 'mindbending', emoji: '🤯', label: 'Qui retourne le cerveau', desc: 'Twists, intrigue maline et suspense' }
+              ]
+            },
+            {
+              key: 'duration',
+              title: '7. Une limite de durée max pour ce soir ?',
+              subtitle: 'Idéal si vous lancez le film un peu tard.',
+              options: [
+                { value: 'short', emoji: '⏱️', label: '< 1h45', desc: 'Idéal en semaine' },
+                { value: 'medium', emoji: '⏳', label: '< 2h15', desc: 'Format cinéma standard' },
+                { value: 'ALL', emoji: '🍿', label: 'Peu importe', desc: 'Même 2h40 si c’est une pépite' }
+              ]
+            },
+            {
+              key: 'availability',
+              title: '8. Où voulez-vous regarder ?',
+              subtitle: `Vos plateformes cochées : ${myPlatforms.length > 0 ? myPlatforms.join(', ') : 'Aucune'}.`,
+              options: [
+                { value: 'my_platforms', emoji: '📺', label: 'Mes plateformes', desc: 'Filtré sur vos abonnements actifs' },
+                { value: 'ALL', emoji: '🌐', label: 'Tout le catalogue', desc: 'Inclut aussi location VOD / Cinéma' }
+              ]
+            }
+          ];
+
+          const runTop5Query = async (answersToUse, pageNum = 1) => {
+            setQuizLoading(true);
+            setQuizCompleted(true);
+            setQuizPage(pageNum);
+
+            const seenTitles = new Set(
+              catalog.filter((c) => c.statut === 'vu').map((c) => c.titre.toLowerCase().trim())
+            );
+            const seenTmdbIds = new Set(
+              catalog.filter((c) => c.statut === 'vu' && c.tmdbId).map((c) => `${c.tmdbMediaType}-${c.tmdbId}`)
+            );
+
+            const scoreQuizCandidate = (item) => {
+              let bonus = item.scores?.matchTotal || 80;
+              const gStr = (item.genres || []).join(' ').toLowerCase();
+
+              if (answersToUse.mood === 'comedy' && gStr.includes('comédie')) bonus += 8;
+              if (answersToUse.mood === 'emotion' && (gStr.includes('drame') || gStr.includes('émotion') || gStr.includes('romance'))) bonus += 8;
+              if (answersToUse.mood === 'thriller' && (gStr.includes('thriller') || gStr.includes('action') || gStr.includes('crime'))) bonus += 8;
+              if (answersToUse.mood === 'scifi' && (gStr.includes('science') || gStr.includes('aventure') || gStr.includes('fantastique'))) bonus += 8;
+
+              if (answersToUse.pace === 'fast' && item.da?.rythme >= 4) bonus += 6;
+              if (answersToUse.pace === 'fast' && item.da?.rythme <= 2) bonus -= 22;
+              if (answersToUse.energy === 'feelgood' && item.da?.doudou >= 4) bonus += 7;
+              if (answersToUse.energy === 'human_drama' && item.da?.emotion >= 4) bonus += 7;
+              if (item.tmdbVote && item.tmdbVote >= 7.5) bonus += 4;
+
+              return Math.min(99, Math.max(40, Math.round(bonus)));
+            };
+
+            let candidates = [];
+
+            // 1. Interrogation en direct de toute l'API TMDB
+            if (tmdbApiKey) {
+              try {
+                const mediaTypes = answersToUse.format === 'ALL' ? ['movie', 'tv'] : [answersToUse.format];
+                const providerIds = STREAMING_PLATFORMS.filter((p) => myPlatforms.includes(p.id))
+                  .map((p) => p.tmdbId)
+                  .join('|');
+
+                const genreMap = {
+                  comedy: '35',
+                  emotion: '18,10749',
+                  thriller: '53,80,28',
+                  scifi: '878,12,14'
+                };
+
+                for (const mType of mediaTypes) {
+                  const params = new URLSearchParams({
+                    api_key: tmdbApiKey,
+                    language: 'fr-FR',
+                    watch_region: 'FR',
+                    sort_by: 'popularity.desc',
+                    'vote_count.gte': mType === 'movie' ? '80' : '40',
+                    page: String(pageNum)
+                  });
+
+                  if (answersToUse.language !== 'ALL') {
+                    params.set('with_original_language', answersToUse.language);
+                  }
+                  if (answersToUse.style === 'animation') {
+                    params.set('with_genres', `16,${genreMap[answersToUse.mood] || '35'}`);
+                  } else {
+                    params.set('with_genres', genreMap[answersToUse.mood] || '35');
+                    if (answersToUse.style === 'live') {
+                      params.set('without_genres', '16');
+                    }
+                  }
+                  if (mType === 'movie' && answersToUse.duration === 'short') {
+                    params.set('with_runtime.lte', '105');
+                  } else if (mType === 'movie' && answersToUse.duration === 'medium') {
+                    params.set('with_runtime.lte', '135');
+                  }
+                  if (answersToUse.availability === 'my_platforms' && providerIds) {
+                    params.set('with_watch_providers', providerIds);
+                    params.set('with_watch_monetization_types', 'flatrate');
+                  }
+
+                  const res = await fetch(`https://api.themoviedb.org/3/discover/${mType}?${params.toString()}`);
+                  const data = await res.json();
+                  const hits = (data.results || []).slice(0, 8);
+
+                  for (const h of hits) {
+                    const keyId = `${mType}-${h.id}`;
+                    const rawTitle = (mType === 'movie' ? h.title : h.name || '').toLowerCase().trim();
+                    if (seenTmdbIds.has(keyId) || seenTitles.has(rawTitle)) continue;
+
+                    const full = await fetchFullTmdbItem(h.id, mType, tmdbApiKey);
+                    if (!full) continue;
+                    if (seenTitles.has(full.titre.toLowerCase().trim())) continue;
+
+                    const computed = profileEngine.computeItemMatch(full);
+                    const enriched = {
+                      ...full,
+                      id: `tmdb-${mType}-${h.id}`,
+                      statut: 'pas_vu',
+                      noteMalo: null,
+                      noteMomo: null,
+                      commentaire: '',
+                      scores: computed
+                    };
+                    enriched.quizScore = scoreQuizCandidate(enriched);
+                    candidates.push(enriched);
+                  }
+                }
+              } catch (err) {
+                console.error('Quiz TMDB error:', err);
+              }
+            }
+
+            // 2. Complément avec notre catalogue local calibré
+            const localFiltered = enrichedCatalog
+              .filter((item) => item.statut !== 'vu')
+              .filter((item) => {
+                if (answersToUse.format === 'movie' && item.type !== 'Film') return false;
+                if (answersToUse.format === 'tv' && item.type !== 'Série') return false;
+                const gStr = (item.genres || []).join(' ').toLowerCase();
+                if (answersToUse.style === 'live' && gStr.includes('animation')) return false;
+                if (answersToUse.style === 'animation' && !gStr.includes('animation')) return false;
+                if (answersToUse.language === 'fr' && !gStr.includes('française')) return false;
+                if (answersToUse.language === 'en' && gStr.includes('française')) return false;
+                if (answersToUse.duration === 'short' && item.type === 'Film' && item.dureeMin > 105) return false;
+                if (answersToUse.duration === 'medium' && item.type === 'Film' && item.dureeMin > 135) return false;
+                if (answersToUse.availability === 'my_platforms' && myPlatforms.length > 0) {
+                  const hasPlat = (item.plateformes || []).some((p) =>
+                    myPlatforms.some((mp) => mp.toLowerCase() === p.toLowerCase())
+                  );
+                  if (!hasPlat) return false;
+                }
+                if (answersToUse.pace === 'fast' && item.da?.rythme <= 2) return false;
+                return true;
+              })
+              .map((item) => ({
+                ...item,
+                quizScore: scoreQuizCandidate(item)
+              }));
+
+            localFiltered.forEach((loc) => {
+              if (!candidates.some((c) => c.titre.toLowerCase() === loc.titre.toLowerCase())) {
+                candidates.push(loc);
+              }
+            });
+
+            const unique = [];
+            const seenFinal = new Set();
+            candidates
+              .sort((a, b) => b.quizScore - a.quizScore)
+              .forEach((c) => {
+                const k = c.titre.toLowerCase().trim();
+                if (!seenFinal.has(k)) {
+                  seenFinal.add(k);
+                  unique.push(c);
+                }
+              });
+
+            setQuizResults(unique.slice(0, 5));
+            setQuizLoading(false);
+          };
+
+          const handleSelectQuizOption = (stepKey, val) => {
+            const nextAnswers = { ...quizAnswers, [stepKey]: val };
+            setQuizAnswers(nextAnswers);
+            if (quizStep < QUIZ_STEPS.length - 1) {
+              setQuizStep(quizStep + 1);
+            } else {
+              runTop5Query(nextAnswers, 1);
+            }
+          };
+
+          const handleSaveQuizPickToCatalog = async (item, markSeen = false) => {
+            const toSave = {
+              ...item,
+              statut: markSeen ? 'vu' : 'pas_vu',
+              noteMalo: markSeen ? 'trop_bien' : null,
+              noteMomo: markSeen ? 'trop_bien' : null
+            };
+            delete toSave.quizScore;
+            delete toSave.scores;
+
+            try {
+              if (user && !offlineMode) {
+                await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family', toSave.id), toSave);
+              } else {
+                setCatalog((prev) => {
+                  const exists = prev.some((p) => p.id === toSave.id);
+                  return exists ? prev.map((p) => (p.id === toSave.id ? toSave : p)) : [toSave, ...prev];
+                });
+              }
+              notify(`🎬 "${item.titre}" ajouté à Bebs Family !`);
+              if (markSeen) openDetailModal(toSave);
+            } catch {}
+          };
+
+          const currentStepObj = QUIZ_STEPS[quizStep];
+          const progressPct = Math.round(((quizStep + 1) / QUIZ_STEPS.length) * 100);
+
+          return (
+            <div className="mx-auto max-w-4xl space-y-6">
+              {!quizCompleted ? (
+                <section className="overflow-hidden rounded-3xl border border-[#E8DFD3] bg-white p-6 shadow-xs sm:p-8">
+                  <div className="flex items-center justify-between text-xs font-extrabold text-[#7A7167]">
+                    <span className="inline-flex items-center gap-1.5 text-[#C85A32]">
+                      <Compass className="h-4 w-4" />
+                      Quiz du Soir • Étape {quizStep + 1} sur {QUIZ_STEPS.length}
+                    </span>
+                    <span className="text-[#3D6B52]">🌐 Connecté à l'API TMDB</span>
+                  </div>
+                  <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-[#F5EFE6]">
+                    <div
+                      className="h-full rounded-full bg-[#C85A32] transition-all duration-300"
+                      style={{ width: `${progressPct}%` }}
+                    />
+                  </div>
+
+                  <div className="mt-6">
+                    <h2 className="text-xl font-black text-[#2B2620] sm:text-2xl">
+                      {currentStepObj.title}
+                    </h2>
+                    <p className="mt-1 text-xs text-[#7A7167] sm:text-sm">
+                      {currentStepObj.subtitle}
+                    </p>
+
+                    <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      {currentStepObj.options.map((opt) => {
+                        const isSelected = quizAnswers[currentStepObj.key] === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            onClick={() => handleSelectQuizOption(currentStepObj.key, opt.value)}
+                            className={`group flex items-start gap-3.5 rounded-2xl border p-4 text-left transition-all hover:-translate-y-0.5 hover:border-[#C85A32] hover:shadow-md ${
+                              isSelected
+                                ? 'border-[#C85A32] bg-[#C85A32]/5 ring-1 ring-[#C85A32]'
+                                : 'border-[#E8DFD3] bg-[#FAF6F0]/60 hover:bg-white'
+                            }`}
+                          >
+                            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white text-2xl shadow-2xs">
+                              {opt.emoji}
+                            </span>
+                            <div>
+                              <div className="text-sm font-black text-[#2B2620] group-hover:text-[#C85A32]">
+                                {opt.label}
+                              </div>
+                              <div className="mt-0.5 text-xs text-[#7A7167]">{opt.desc}</div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="mt-6 flex items-center justify-between border-t border-[#F0E9DF] pt-4">
+                    <button
+                      onClick={() => setQuizStep((s) => Math.max(0, s - 1))}
+                      disabled={quizStep === 0}
+                      className="rounded-xl border border-[#E8DFD3] bg-[#FAF6F0] px-4 py-2 text-xs font-extrabold text-[#5C544B] disabled:opacity-40"
+                    >
+                      ← Étape précédente
+                    </button>
+
+                    <button
+                      onClick={() => runTop5Query(quizAnswers, 1)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#3D6B52] px-4 py-2 text-xs font-extrabold text-white shadow-2xs hover:bg-[#315742]"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      Générer notre Top 5 maintenant
+                    </button>
+                  </div>
+                </section>
+              ) : (
+                <div className="space-y-6">
+                  <div className="flex flex-col justify-between gap-3 rounded-3xl border border-[#E8DFD3] bg-white p-5 shadow-2xs sm:flex-row sm:items-center">
+                    <div>
+                      <span className="text-[11px] font-black uppercase tracking-wider text-[#3D6B52]">
+                        ✨ Podium Top 5 sur mesure (Déjà vus exclus)
+                      </span>
+                      <h2 className="mt-0.5 text-xl font-black text-[#2B2620]">
+                        Votre sélection Bebs Family pour ce soir
+                      </h2>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        onClick={() => {
+                          setQuizCompleted(false);
+                          setQuizStep(0);
+                        }}
+                        className="rounded-xl border border-[#E8DFD3] bg-[#FAF6F0] px-3.5 py-2 text-xs font-extrabold text-[#2B2620] hover:border-[#C85A32]"
+                      >
+                        Modifier nos réponses
+                      </button>
+                      <button
+                        onClick={() => runTop5Query(quizAnswers, quizPage + 1)}
+                        disabled={quizLoading}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#C85A32] px-4 py-2 text-xs font-extrabold text-white shadow-2xs hover:bg-[#b24d29]"
+                      >
+                        <Shuffle className="h-3.5 w-3.5" />
+                        Relancer 5 autres pépites
+                      </button>
+                    </div>
+                  </div>
+
+                  {quizLoading ? (
+                    <div className="flex flex-col items-center justify-center rounded-3xl border border-[#E8DFD3] bg-white p-14">
+                      <Loader2 className="h-9 w-9 animate-spin text-[#C85A32]" />
+                      <p className="mt-3 text-sm font-extrabold text-[#2B2620]">
+                        Recherche de votre Top 5 idéal sur TMDB...
+                      </p>
+                    </div>
+                  ) : quizResults.length > 0 ? (
+                    <div className="space-y-4">
+                      {quizResults.map((item, idx) => (
+                        <article
+                          key={item.id}
+                          className={`overflow-hidden rounded-3xl border bg-white shadow-2xs transition hover:shadow-md ${
+                            idx === 0 ? 'border-2 border-[#C85A32]' : 'border-[#E8DFD3]'
+                          }`}
+                        >
+                          <div className="flex flex-col sm:flex-row">
+                            <div
+                              onClick={() => openDetailModal(item)}
+                              className="cursor-pointer sm:w-52 shrink-0"
+                            >
+                              <CardPosterVisual item={item} heightClass="h-52 sm:h-full" />
+                            </div>
+
+                            <div className="flex flex-1 flex-col justify-between p-5">
+                              <div>
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span
+                                    className={`rounded-full px-3 py-0.5 text-xs font-black ${
+                                      idx === 0
+                                        ? 'bg-[#C85A32] text-white'
+                                        : 'border border-[#E8DFD3] bg-[#FAF6F0] text-[#2B2620]'
+                                    }`}
+                                  >
+                                    {idx === 0 ? '🏆 #1 Coup de Cœur du Soir' : `#${idx + 1} Recommandation`}
+                                  </span>
+
+                                  <span className="rounded-xl bg-[#3D6B52]/15 px-2.5 py-1 text-xs font-black text-[#3D6B52]">
+                                    {item.quizScore}% affinité Malo & Momo
+                                  </span>
+                                </div>
+
+                                <h3
+                                  onClick={() => openDetailModal(item)}
+                                  className="mt-2 cursor-pointer text-xl font-black text-[#2B2620] hover:text-[#C85A32]"
+                                >
+                                  {item.titre}
+                                </h3>
+                                <p className="text-xs font-semibold text-[#7A7167]">
+                                  {item.type} • {item.annee} • {item.duree} • Réal. {item.realisateur}
+                                </p>
+
+                                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                                  {(item.plateformes || []).map((p) => (
+                                    <PlatformPill key={p} name={p} />
+                                  ))}
+                                </div>
+
+                                <p className="mt-3 line-clamp-3 text-xs leading-relaxed text-[#5C544B]">
+                                  {item.synopsis}
+                                </p>
+                              </div>
+
+                              <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#F0E9DF] pt-3">
+                                <button
+                                  onClick={() => openDetailModal(item)}
+                                  className="rounded-xl bg-[#C85A32] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#b24d29]"
+                                >
+                                  Fiche & Bande-annonce
+                                </button>
+                                <button
+                                  onClick={() => handleSaveQuizPickToCatalog(item, false)}
+                                  className="rounded-xl border border-[#E8DFD3] bg-[#FAF6F0] px-3.5 py-2 text-xs font-bold text-[#2B2620] hover:border-[#C85A32]"
+                                >
+                                  + Ajouter à notre liste
+                                </button>
+                                <button
+                                  onClick={() => handleSaveQuizPickToCatalog(item, true)}
+                                  className="rounded-xl border border-[#3D6B52]/30 bg-[#3D6B52]/10 px-3.5 py-2 text-xs font-extrabold text-[#3D6B52] hover:bg-[#3D6B52]/20"
+                                >
+                                  ✓ Déjà vu ! Noter
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="rounded-3xl border border-[#E8DFD3] bg-white p-10 text-center">
+                      <p className="text-sm font-bold text-[#5C544B]">
+                        Aucun titre inédit trouvé avec cette combinaison exacte. Essaie « Tout le catalogue » sur la langue ou les plateformes !
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
+        {/* ==================================================================== */}
+        {/* ONGLET 2 : 🎬 EXPLORER & CATALOGUE                                   */}
+        {/* ==================================================================== */}
+        {activeTab === 'catalogue' && (
+          <div className="space-y-6">
+            <section className="rounded-3xl border border-[#E8DFD3] bg-white p-5 shadow-2xs">
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
+                <div className="relative md:col-span-6">
+                  <Search className="absolute left-3.5 top-3 h-4 w-4 text-[#7A7167]" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Rechercher dans Bebs Family ou sur tout TMDB..."
+                    className="w-full rounded-2xl border border-[#E8DFD3] bg-[#FAF6F0] py-2.5 pl-10 pr-4 text-xs font-semibold text-[#2B2620] placeholder-[#7A7167] focus:border-[#C85A32] focus:bg-white focus:outline-none sm:text-sm"
+                  />
+                </div>
+
+                <div className="md:col-span-3">
+                  <select
+                    value={statusFilter}
+                    onChange={(e) => setStatusFilter(e.target.value)}
+                    className="w-full rounded-2xl border border-[#E8DFD3] bg-[#FAF6F0] px-3.5 py-2.5 text-xs font-bold text-[#2B2620] focus:border-[#C85A32] focus:outline-none"
+                  >
+                    <option value="ALL">STATUT : Tous ({catalog.length})</option>
+                    <option value="pas_vu">À voir ({catalog.length - profileEngine.watchedCount})</option>
+                    <option value="vu">Déjà vus ({profileEngine.watchedCount})</option>
+                    <option value="coups_de_coeur">🤩 Coups de cœur</option>
+                  </select>
+                </div>
+
+                <div className="md:col-span-3">
+                  <select
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value)}
+                    className="w-full rounded-2xl border border-[#E8DFD3] bg-[#FAF6F0] px-3.5 py-2.5 text-xs font-bold text-[#2B2620] focus:border-[#C85A32] focus:outline-none"
+                  >
+                    <option value="match">TRIER : Match Malo & Momo</option>
+                    <option value="unseen">TRIER : Non vus d'abord</option>
+                    <option value="popularity">TRIER : Popularité TMDB</option>
+                  </select>
+                </div>
+              </div>
+            </section>
+
+            {/* RÉSULTATS EN DIRECT DE L'API TMDB */}
+            {tmdbApiKey && searchQuery.trim().length >= 2 && (
+              <section className="rounded-3xl border border-[#3D6B52]/40 bg-white p-5 shadow-2xs">
+                <div className="mb-3 flex items-center justify-between">
+                  <span className="text-xs font-black uppercase tracking-wider text-[#3D6B52]">
+                    Résultats en direct depuis l'API officielle TMDB
+                  </span>
+                  {isSearchingTmdb && <Loader2 className="h-4 w-4 animate-spin text-[#3D6B52]" />}
+                </div>
+
+                {tmdbSearchResults.length > 0 ? (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    {tmdbSearchResults.map((r) => {
+                      const title = r.media_type === 'movie' ? r.title : r.name;
+                      const date = r.media_type === 'movie' ? r.release_date : r.first_air_date;
+                      const year = date ? date.slice(0, 4) : '';
+                      const poster = r.poster_path
+                        ? `https://image.tmdb.org/t/p/w300${r.poster_path}`
+                        : null;
+
+                      return (
+                        <div
+                          key={`${r.media_type}-${r.id}`}
+                          className="flex flex-col justify-between overflow-hidden rounded-2xl border border-[#E8DFD3] bg-[#FAF6F0]"
+                        >
+                          <div>
+                            {poster ? (
+                              <img src={poster} alt={title} className="h-44 w-full object-cover" />
+                            ) : (
+                              <div className="flex h-44 items-center justify-center bg-[#EFE8DD] text-[#7A7167]">
+                                <Film className="h-8 w-8" />
+                              </div>
+                            )}
+                            <div className="p-3">
+                              <span className="text-[10px] font-extrabold uppercase text-[#3D6B52]">
+                                {r.media_type === 'movie' ? 'Film' : 'Série'} {year && `• ${year}`}
+                              </span>
+                              <h4 className="mt-0.5 line-clamp-1 text-sm font-black text-[#2B2620]">
+                                {title}
+                              </h4>
+                              <p className="mt-1 line-clamp-2 text-[11px] text-[#5C544B]">
+                                {r.overview || 'Aucun synopsis disponible.'}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-1.5 border-t border-[#E8DFD3] bg-white p-2.5">
+                            <button
+                              onClick={() => handleImportSingleTmdb(r, false)}
+                              disabled={importingId === r.id}
+                              className="rounded-lg bg-[#C85A32]/15 py-1.5 text-[11px] font-extrabold text-[#C85A32] hover:bg-[#C85A32]/25"
+                            >
+                              + À voir
+                            </button>
+                            <button
+                              onClick={() => handleImportSingleTmdb(r, true)}
+                              disabled={importingId === r.id}
+                              className="rounded-lg bg-[#3D6B52]/15 py-1.5 text-[11px] font-extrabold text-[#3D6B52] hover:bg-[#3D6B52]/25"
+                            >
+                              ✓ Déjà vu
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  !isSearchingTmdb && (
+                    <p className="text-xs text-[#7A7167]">Aucun résultat TMDB trouvé.</p>
+                  )
+                )}
+              </section>
+            )}
+
+            {/* GRILLE DU CATALOGUE */}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {catalogueList.map((item) => (
+                <article
+                  key={item.id}
+                  onClick={() => openDetailModal(item)}
+                  className="group flex cursor-pointer flex-col justify-between overflow-hidden rounded-3xl border border-[#E8DFD3] bg-white shadow-2xs transition hover:border-[#C85A32] hover:shadow-md"
+                >
+                  <div>
+                    <CardPosterVisual item={item} heightClass="h-48" />
+                    <div className="p-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold uppercase ${
+                            item.statut === 'vu'
+                              ? 'bg-[#3D6B52]/15 text-[#3D6B52]'
+                              : 'bg-[#C85A32]/15 text-[#C85A32]'
+                          }`}
+                        >
+                          {item.statut === 'vu' ? 'Déjà vu' : 'À voir'}
+                        </span>
+                        <span className="text-xs font-black text-[#3D6B52]">
+                          {item.scores.matchTotal}% match
+                        </span>
+                      </div>
+
+                      <h4 className="mt-1.5 text-base font-black text-[#2B2620] group-hover:text-[#C85A32]">
+                        {item.titre}
+                      </h4>
+                      <p className="text-[11px] font-semibold text-[#7A7167]">
+                        {item.type} • {item.annee} • {item.duree}
+                      </p>
+
+                      <div className="mt-2 flex flex-wrap gap-1">
+                        {(item.plateformes || []).map((p) => (
+                          <PlatformPill key={p} name={p} />
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="border-t border-[#F0E9DF] bg-[#FAF6F0]/70 px-4 py-2.5">
+                    {item.statut === 'vu' ? (
+                      <div className="flex flex-wrap gap-1">
+                        <ReactionBadge reactionId={item.noteMalo} prefix="Malo" />
+                        <ReactionBadge reactionId={item.noteMomo} prefix="Momo" />
+                      </div>
+                    ) : (
+                      <span className="text-[11px] font-bold text-[#7A7167] group-hover:text-[#C85A32]">
+                        Cliquer pour voir la fiche & voter →
+                      </span>
+                    )}
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* ==================================================================== */}
+        {/* ONGLET 3 : ⚡ CALIBRATION 1-CLIC                                     */}
+        {/* ==================================================================== */}
+        {activeTab === 'calibrate' && (
+          <div className="mx-auto max-w-2xl space-y-5">
+            <div className="flex flex-col justify-between gap-3 rounded-3xl border border-[#E8DFD3] bg-white p-4 shadow-2xs sm:flex-row sm:items-center">
+              <span className="text-xs font-black uppercase tracking-wider text-[#7A7167]">
+                Qui calibre son profil ?
+              </span>
+              <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-[#FAF6F0] p-1">
+                {[
+                  { id: 'both', label: 'Malo & Momo', icon: Users },
+                  { id: 'malo', label: 'Malo seul', icon: User },
+                  { id: 'momo', label: 'Momo seule', icon: Heart }
+                ].map((v) => {
+                  const Icon = v.icon;
+                  const active = voterMode === v.id;
+                  return (
+                    <button
+                      key={v.id}
+                      onClick={() => {
+                        setVoterMode(v.id);
+                        setSwipeStep('ask');
+                      }}
+                      className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-extrabold transition ${
+                        active
+                          ? 'bg-[#C85A32] text-white shadow-2xs'
+                          : 'text-[#5C544B] hover:text-[#2B2620]'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                      <span>{v.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {currentSwipeCard ? (
+              <div className="overflow-hidden rounded-3xl border border-[#E8DFD3] bg-white shadow-lg">
+                <CardPosterVisual item={currentSwipeCard} heightClass="h-60" />
+
+                <div className="p-6 sm:p-8">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#7A7167]">
+                      {currentSwipeCard.type} • {currentSwipeCard.annee} • {currentSwipeCard.duree}
+                    </span>
+                    <span className="rounded-xl bg-[#3D6B52]/15 px-3 py-1 text-xs font-black text-[#3D6B52]">
+                      Affinité estimée : {currentSwipeCard.scores.matchTotal}%
+                    </span>
+                  </div>
+
+                  <h2 className="mt-2 text-2xl font-black text-[#2B2620] sm:text-3xl">
+                    {currentSwipeCard.titre}
+                  </h2>
+
+                  <div className="mt-2.5 flex flex-wrap gap-1.5">
+                    {(currentSwipeCard.plateformes || []).map((p) => (
+                      <PlatformPill key={p} name={p} />
+                    ))}
+                  </div>
+
+                  <p className="mt-4 rounded-2xl border border-[#F0E9DF] bg-[#FAF6F0] p-4 text-sm leading-relaxed text-[#5C544B]">
+                    {currentSwipeCard.synopsis}
+                  </p>
+
+                  <div className="mt-6 border-t border-[#F0E9DF] pt-5">
+                    {swipeStep === 'ask' ? (
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <button
+                          onClick={() => {
+                            setSkippedIds((prev) =>
+                              prev.length + 1 >= swipeQueue.length ? [currentSwipeCard.id] : [...prev, currentSwipeCard.id]
+                            );
+                          }}
+                          className="flex items-center justify-center gap-2 rounded-2xl border border-[#E8DFD3] bg-[#FAF6F0] px-5 py-4 text-sm font-extrabold text-[#2B2620] transition hover:border-[#C85A32]"
+                        >
+                          <ArrowRight className="h-5 w-5 text-[#7A7167]" />
+                          Pas vu (Garder À voir)
+                        </button>
+
+                        <button
+                          onClick={() => setSwipeStep('rate')}
+                          className="flex items-center justify-center gap-2 rounded-2xl bg-[#C85A32] px-5 py-4 text-sm font-extrabold text-white shadow-md transition hover:bg-[#b24d29]"
+                        >
+                          <CheckCircle2 className="h-5 w-5" />
+                          Déjà vu ! Noter en 1 clic
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-black uppercase tracking-wider text-[#C85A32]">
+                            Votre verdict ({voterMode === 'both' ? 'Malo & Momo' : voterMode === 'malo' ? 'Malo' : 'Momo'}) :
+                          </span>
+                          <button
+                            onClick={() => setSwipeStep('ask')}
+                            className="text-xs font-bold text-[#7A7167] hover:text-[#2B2620]"
+                          >
+                            Annuler
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                          {REACTIONS.map((r) => (
+                            <button
+                              key={r.id}
+                              onClick={() => handleSwipeRate(r.id)}
+                              className={`flex flex-col items-center justify-center gap-1 rounded-2xl border p-3 transition active:scale-95 ${r.btnClass}`}
+                            >
+                              <span className="text-2xl">{r.emoji}</span>
+                              <span className="text-xs font-extrabold">{r.label}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-3xl border border-[#E8DFD3] bg-white p-10 text-center">
+                <Sparkles className="mx-auto h-10 w-10 text-[#C85A32]" />
+                <h3 className="mt-3 text-lg font-black text-[#2B2620]">
+                  Tout le catalogue actuel est calibré !
+                </h3>
+                <p className="mt-1 text-xs text-[#7A7167]">
+                  Clique sur « + Pépites TMDB FR » en haut pour charger de nouveaux films avec leurs affiches HD.
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ==================================================================== */}
+        {/* ONGLET 4 : 🧬 NOTRE ADN & DÉPLOYER ZIP                               */}
+        {/* ==================================================================== */}
+        {activeTab === 'dna_deploy' && (
+          <div className="space-y-6">
+            {/* Profil ADN Malo & Momo */}
+            <section className="rounded-3xl border border-[#E8DFD3] bg-white p-6 shadow-2xs">
+              <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+                <div>
+                  <span className="text-[11px] font-black uppercase tracking-wider text-[#C85A32]">
+                    🧬 Empreinte Cinéma Bebs Family
+                  </span>
+                  <h2 className="text-xl font-black text-[#2B2620]">
+                    Ce que Malo & Momo aiment vraiment
+                  </h2>
+                </div>
+                <span className="rounded-full bg-[#FAF6F0] px-3 py-1 text-xs font-extrabold text-[#5C544B] border border-[#E8DFD3]">
+                  Basé sur {profileEngine.watchedCount} films & séries notés
+                </span>
+              </div>
+
+              <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-3">
+                <div className="rounded-2xl border border-[#F0E9DF] bg-[#FAF6F0] p-4">
+                  <div className="text-xs font-black uppercase tracking-wider text-[#3D6B52]">
+                    ❤️ Genres & Vibes adorés
+                  </div>
+                  <div className="mt-2.5 flex flex-wrap gap-1.5">
+                    {profileEngine.topGenres.map((g) => (
+                      <span
+                        key={g.genre}
+                        className="rounded-lg border border-[#3D6B52]/30 bg-white px-2.5 py-1 text-xs font-extrabold text-[#3D6B52]"
+                      >
+                        {g.genre}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-[#F0E9DF] bg-[#FAF6F0] p-4">
+                  <div className="text-xs font-black uppercase tracking-wider text-[#C85A32]">
+                    ⚖️ Équilibre Malo vs Momo
+                  </div>
+                  <p className="mt-2 text-xs leading-relaxed text-[#5C544B]">
+                    <strong>Malo</strong> privilégie le rythme nerveux et l'humour de bande (<em>Dix pour cent</em>, <em>Family Business</em>). <strong>Momo</strong> adore l'émotion sincère et les liens familiaux (<em>Les Petits Mouchoirs</em>, <em>Juste une illusion</em>).
+                  </p>
+                </div>
+
+                <div className="rounded-2xl border border-[#F0E9DF] bg-[#FAF6F0] p-4">
+                  <div className="text-xs font-black uppercase tracking-wider text-rose-700">
+                    🚫 À éviter absolument
+                  </div>
+                  <p className="mt-2 text-xs leading-relaxed text-[#5C544B]">
+                    Les films trop lents ou contemplatifs sans action (<em>Mascarade</em>), ainsi que les drames conjugaux plombants.
+                  </p>
+                </div>
+              </div>
+            </section>
+
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+              {/* Carte 1 : Télécharger le ZIP complet + Importer/Exporter JSON */}
+              <section className="flex flex-col justify-between rounded-3xl border border-[#E8DFD3] bg-white p-6 shadow-2xs">
+                <div>
+                  <div className="flex items-center gap-2.5">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#C85A32] text-white">
+                      <Archive className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <h2 className="text-base font-black text-[#2B2620]">
+                        Télécharger le Projet Complet (.zip)
+                      </h2>
+                      <p className="text-xs text-[#7A7167]">
+                        bebs-family.zip • Prêt pour bebs-cine-family.vercel.app
+                      </p>
+                    </div>
+                  </div>
+
+                  <p className="mt-4 text-xs leading-relaxed text-[#5C544B]">
+                    Télécharge l'archive complète prête pour <strong>GitHub</strong> et <strong>Vercel</strong> avec votre clé TMDB pré-configurée et <code className="rounded bg-[#FAF6F0] px-1.5 py-0.5 font-bold text-[#C85A32]">src/data/bdd_bebs_family.json</code> contenant vos {catalog.length} titres synchronisés.
+                  </p>
+
+                  <div className="mt-5 flex flex-col gap-2.5 sm:flex-row">
+                    <button
+                      onClick={handleDownloadProjectZip}
+                      disabled={isZipping}
+                      className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-[#C85A32] px-4 py-3 text-xs font-extrabold text-white shadow-2xs hover:bg-[#b24d29] disabled:opacity-50"
+                    >
+                      {isZipping ? (
+                        <>
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          Création du ZIP...
+                        </>
+                      ) : (
+                        <>
+                          <Archive className="h-4 w-4" />
+                          📦 Télécharger le Projet Complet (.zip)
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      onClick={handleExportJson}
+                      className="flex items-center justify-center gap-2 rounded-2xl border border-[#E8DFD3] bg-[#FAF6F0] px-4 py-3 text-xs font-extrabold text-[#2B2620] hover:border-[#C85A32]"
+                    >
+                      <Download className="h-4 w-4 text-[#C85A32]" />
+                      BDD (.json)
+                    </button>
+                  </div>
+                </div>
+
+                {/* Synchronisation JSON depuis Gemini */}
+                <div className="mt-6 border-t border-[#F0E9DF] pt-4">
+                  <button
+                    onClick={() => setShowJsonImportBox((prev) => !prev)}
+                    className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#3D6B52] hover:underline"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    📥 Importer une MAJ Gemini (.json)
+                  </button>
+
+                  {showJsonImportBox && (
+                    <div className="mt-3 space-y-2">
+                      <textarea
+                        rows={4}
+                        value={jsonImportText}
+                        onChange={(e) => setJsonImportText(e.target.value)}
+                        placeholder="Colle ici le JSON généré dans la conversation Gemini pour fusionner les nouveaux films..."
+                        className="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF6F0] p-3 text-xs text-[#2B2620] focus:border-[#3D6B52] focus:outline-none"
+                      />
+                      <button
+                        onClick={handleImportJson}
+                        className="rounded-xl bg-[#3D6B52] px-4 py-2 text-xs font-extrabold text-white"
+                      >
+                        Fusionner dans Bebs Family
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </section>
+
+              {/* Carte 2 : Guide Déploiement Vercel & Firebase */}
+              <section className="rounded-3xl border border-[#E8DFD3] bg-white p-6 shadow-2xs">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#3D6B52] text-white">
+                    <Rocket className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-base font-black text-[#2B2620]">
+                      Déploiement sur bebs-cine-family.vercel.app
+                    </h2>
+                    <p className="text-xs text-[#7A7167]">
+                      GitHub + Vercel + Firebase Firestore
+                    </p>
+                  </div>
+                </div>
+
+                <ol className="mt-4 space-y-3 text-xs leading-relaxed text-[#5C544B]">
+                  <li className="rounded-2xl border border-[#F0E9DF] bg-[#FAF6F0] p-3">
+                    <div className="flex items-center gap-1.5 font-extrabold text-[#2B2620]">
+                      <GitBranch className="h-3.5 w-3.5 text-[#C85A32]" />
+                      1. Déposer le ZIP sur GitHub
+                    </div>
+                    <p className="mt-1">
+                      Décompresse <code className="font-bold">bebs-family.zip</code> et dépose les fichiers dans un dépôt GitHub (<code className="font-bold">bebs-cine-family</code>).
+                    </p>
+                  </li>
+
+                  <li className="rounded-2xl border border-[#F0E9DF] bg-[#FAF6F0] p-3">
+                    <div className="flex items-center gap-1.5 font-extrabold text-[#2B2620]">
+                      <Globe className="h-3.5 w-3.5 text-[#3D6B52]" />
+                      2. Publier sur Vercel
+                    </div>
+                    <p className="mt-1">
+                      Importe le dépôt sur <strong>vercel.com</strong> et clique sur <strong>Deploy</strong> : ton site est en ligne sur <code className="font-bold">https://bebs-cine-family.vercel.app</code> !
+                    </p>
+                  </li>
+
+                  <li className="rounded-2xl border border-[#F0E9DF] bg-[#FAF6F0] p-3">
+                    <div className="flex items-center gap-1.5 font-extrabold text-[#2B2620]">
+                      <Bot className="h-3.5 w-3.5 text-[#C85A32]" />
+                      3. Mises à jour automatiques avec Google Jules
+                    </div>
+                    <p className="mt-1">
+                      Relie ton dépôt sur <strong>jules.google.com</strong> : chaque évolution demandée est poussée automatiquement vers Vercel.
+                    </p>
+                  </li>
+                </ol>
+              </section>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* ====================================================================== */}
+      {/* MODALE 1 : FICHE DÉTAILLÉE IMMERSIVE STYLE CINÉFAMILLE                 */}
+      {/* ====================================================================== */}
+      {selectedItem && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/60 p-3 backdrop-blur-xs sm:p-6">
+          <div className="relative my-auto w-full max-w-3xl overflow-hidden rounded-3xl border border-[#E8DFD3] bg-white shadow-2xl">
+            <button
+              onClick={() => setSelectedItem(null)}
+              className="absolute right-4 top-4 z-20 flex h-9 w-9 items-center justify-center rounded-full bg-white/90 text-[#2B2620] shadow-md transition hover:bg-[#C85A32] hover:text-white"
+            >
+              <X className="h-5 w-5" />
+            </button>
+
+            {showTrailer && selectedItem.trailerYoutubeKey ? (
+              <div className="aspect-video w-full bg-black">
+                <iframe
+                  className="h-full w-full"
+                  src={`https://www.youtube.com/embed/${selectedItem.trailerYoutubeKey}?autoplay=1`}
+                  title={`Bande-annonce ${selectedItem.titre}`}
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  allowFullScreen
+                />
+              </div>
+            ) : (
+              <div className="relative h-56 w-full overflow-hidden bg-[#EFE8DD] sm:h-64">
+                {selectedItem.backdropUrl || selectedItem.posterUrl ? (
+                  <img
+                    src={selectedItem.backdropUrl || selectedItem.posterUrl}
+                    alt={selectedItem.titre}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div
+                    className={`h-full w-full bg-gradient-to-br ${
+                      selectedItem.palette || 'from-amber-200 via-orange-100 to-stone-100'
+                    }`}
+                  />
+                )}
+                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent" />
+
+                <div className="absolute bottom-4 left-6 right-6 flex flex-wrap items-end justify-between gap-3">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2 text-xs font-extrabold text-amber-300">
+                      <span>{selectedItem.type}</span>
+                      <span>•</span>
+                      <span>{selectedItem.annee}</span>
+                      <span>•</span>
+                      <span>{selectedItem.duree}</span>
+                      {selectedItem.tmdbVote && (
+                        <>
+                          <span>•</span>
+                          <span className="inline-flex items-center gap-1">
+                            <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                            {selectedItem.tmdbVote}/10 TMDB
+                          </span>
+                        </>
+                      )}
+                    </div>
+                    <h2 className="mt-1 text-2xl font-black text-white sm:text-3xl">
+                      {selectedItem.titre}
+                    </h2>
+                  </div>
+
+                  {selectedItem.trailerYoutubeKey ? (
+                    <button
+                      onClick={() => setShowTrailer(true)}
+                      className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-extrabold text-white shadow-lg hover:bg-red-500"
+                    >
+                      <Play className="h-4 w-4 fill-white" />
+                      Bande-annonce
+                    </button>
+                  ) : (
+                    <a
+                      href={`https://www.youtube.com/results?search_query=${encodeURIComponent(
+                        selectedItem.titre + ' bande annonce vf'
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 rounded-xl bg-white/95 px-3.5 py-2 text-xs font-extrabold text-[#2B2620] shadow-md hover:bg-white"
+                    >
+                      <Youtube className="h-4 w-4 text-red-600" />
+                      Bande-annonce YouTube
+                    </a>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <div className="max-h-[65vh] space-y-5 overflow-y-auto p-6">
+              {isEnrichingModal && (
+                <div className="flex items-center gap-2 text-xs font-bold text-[#3D6B52]">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Chargement de l'affiche HD et des plateformes FR...
+                </div>
+              )}
+
+              <div className="space-y-2">
+                <p className="text-sm leading-relaxed text-[#2B2620]">{selectedItem.synopsis}</p>
+                <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-[#7A7167]">
+                  {selectedItem.realisateur && (
+                    <span>
+                      <strong className="text-[#2B2620]">Réalisation :</strong> {selectedItem.realisateur}
+                    </span>
+                  )}
+                  {selectedItem.casting && selectedItem.casting.length > 0 && (
+                    <span>
+                      <strong className="text-[#2B2620]">Casting :</strong> {selectedItem.casting.join(', ')}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 rounded-2xl border border-[#E8DFD3] bg-[#FAF6F0] p-4 sm:grid-cols-2">
+                <div>
+                  <span className="block text-[11px] font-black uppercase tracking-wider text-[#7A7167]">
+                    Disponible en France sur
+                  </span>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {(selectedItem.plateformes || []).map((p) => (
+                      <PlatformPill key={p} name={p} />
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <span className="block text-[11px] font-black uppercase tracking-wider text-[#7A7167]">
+                    Compatibilité Malo & Momo
+                  </span>
+                  <div className="mt-1 flex items-center gap-3">
+                    <span className="text-2xl font-black text-[#3D6B52]">
+                      {selectedItem.scores?.matchTotal || 85}%
+                    </span>
+                    <div className="text-xs font-bold text-[#5C544B]">
+                      <div>Malo : <span className="text-[#C85A32]">{selectedItem.scores?.matchMalo || 85}%</span></div>
+                      <div>Momo : <span className="text-[#3D6B52]">{selectedItem.scores?.matchMomo || 85}%</span></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-[#E8DFD3] bg-[#FAF6F0] p-4">
+                <h4 className="mb-3 text-xs font-black uppercase tracking-wider text-[#2B2620]">
+                  Grille d'ambiance Bebs Family
+                </h4>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <DaGauge label="⚡ Rythme (vs lent)" value={selectedItem.da?.rythme || 4} barColor="bg-[#C85A32]" />
+                  <DaGauge label="❤️ Émotion & Liens humains" value={selectedItem.da?.emotion || 4} barColor="bg-rose-500" />
+                  <DaGauge label="😂 Humour & Rires" value={selectedItem.da?.humour || 4} barColor="bg-amber-500" />
+                  <DaGauge label="☀️ Effet Doudou / Soleil" value={selectedItem.da?.doudou || 4} barColor="bg-[#3D6B52]" />
+                </div>
+              </div>
+
+              <div className="space-y-4 rounded-2xl border border-[#C85A32]/30 bg-[#FAF6F0] p-4">
+                <h4 className="text-xs font-black uppercase tracking-wider text-[#C85A32]">
+                  Vos avis (Avis de Malo & Avis de Momo)
+                </h4>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <span className="mb-2 block text-xs font-extrabold text-[#2B2620]">Avis de Malo</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {REACTIONS.map((r) => (
+                        <button
+                          key={r.id}
+                          type="button"
+                          onClick={() => setDetailMaloNote(detailMaloNote === r.id ? '' : r.id)}
+                          className={`rounded-xl border px-2.5 py-1.5 text-xs font-extrabold transition ${
+                            detailMaloNote === r.id
+                              ? 'border-[#C85A32] bg-[#C85A32] text-white'
+                              : 'border-[#E8DFD3] bg-white text-[#5C544B] hover:border-[#C85A32]'
+                          }`}
+                        >
+                          {r.emoji} {r.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <span className="mb-2 block text-xs font-extrabold text-[#2B2620]">Avis de Momo</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {REACTIONS.map((r) => (
+                        <button
+                          key={r.id}
+                          type="button"
+                          onClick={() => setDetailMomoNote(detailMomoNote === r.id ? '' : r.id)}
+                          className={`rounded-xl border px-2.5 py-1.5 text-xs font-extrabold transition ${
+                            detailMomoNote === r.id
+                              ? 'border-[#3D6B52] bg-[#3D6B52] text-white'
+                              : 'border-[#E8DFD3] bg-white text-[#5C544B] hover:border-[#3D6B52]'
+                          }`}
+                        >
+                          {r.emoji} {r.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 flex items-center gap-1.5 text-xs font-extrabold text-[#2B2620]">
+                    <MessageSquare className="h-3.5 w-3.5 text-[#C85A32]" />
+                    Commentaire commun
+                  </label>
+                  <input
+                    type="text"
+                    value={detailComment}
+                    onChange={(e) => setDetailComment(e.target.value)}
+                    placeholder="Ex: Vu un dimanche soir, super attachant..."
+                    className="w-full rounded-xl border border-[#E8DFD3] bg-white px-3 py-2 text-xs text-[#2B2620] placeholder-[#7A7167] focus:border-[#C85A32] focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex justify-end">
+                  <button
+                    onClick={handleSaveDetailModal}
+                    className="rounded-xl bg-[#C85A32] px-5 py-2.5 text-xs font-extrabold text-white shadow-2xs hover:bg-[#b24d29]"
+                  >
+                    Enregistrer nos avis
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ====================================================================== */}
+      {/* MODALE 2 : CLÉ API OFFICIELLE TMDB                                     */}
+      {/* ====================================================================== */}
+      {showTmdbModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-lg rounded-3xl border border-[#E8DFD3] bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Key className="h-5 w-5 text-[#C85A32]" />
+                <h3 className="text-lg font-black text-[#2B2620]">
+                  Clé API TMDB — Bebs Family
+                </h3>
+              </div>
+              <button
+                onClick={() => setShowTmdbModal(false)}
+                className="rounded-xl p-1.5 text-[#7A7167] hover:bg-[#FAF6F0]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="mt-4 rounded-2xl border border-[#3D6B52]/30 bg-[#3D6B52]/10 p-4 text-xs leading-relaxed text-[#2B2620]">
+              Ta clé API TMDB officielle (<code className="font-bold">6774bdb7...e9dcf</code>) est déjà active par défaut pour <strong>https://bebs-cine-family.vercel.app</strong>.
+            </div>
+
+            <form onSubmit={handleSaveTmdbKey} className="mt-4 space-y-4">
+              <div>
+                <label className="mb-1 block text-xs font-extrabold text-[#2B2620]">
+                  Clé API TMDB (v3)
+                </label>
+                <input
+                  type="text"
+                  value={tmdbKeyInput}
+                  onChange={(e) => setTmdbKeyInput(e.target.value)}
+                  placeholder="6774bdb74b5ab7f8c7106566902e9dcf"
+                  className="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF6F0] px-3.5 py-2.5 text-xs font-semibold text-[#2B2620] focus:border-[#C85A32] focus:bg-white focus:outline-none"
+                />
+              </div>
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowTmdbModal(false)}
+                  className="flex-1 rounded-xl border border-[#E8DFD3] bg-[#FAF6F0] py-2.5 text-xs font-bold text-[#5C544B]"
+                >
+                  Fermer
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 rounded-xl bg-[#C85A32] py-2.5 text-xs font-extrabold text-white shadow-2xs hover:bg-[#b24d29]"
+                >
+                  Sauvegarder & Actualiser
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
