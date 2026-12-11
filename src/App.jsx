@@ -2514,7 +2514,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                     }}
                     className={`cinema-nav__item flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-2 text-sm font-medium transition ${
                       active
-                        ? 'border-transparent bg-white/12 text-white'
+                        ? 'cinema-nav__item--active border-transparent text-white'
                         : 'border-transparent text-white/65 hover:bg-white/10 hover:text-white'
                     }`}
                   >
