@@ -773,7 +773,7 @@ textarea {
 }
 
 .cinema-interior-view [class~="bg-white"],
-.cinema-interior-view [class*="bg-white/"],
+.cinema-interior-view [class*="bg-white/"]:not(.cinema-nav__item),
 .cinema-interior-view [class*="bg-[#FAF6F0]"],
 .cinema-interior-view [class*="bg-[#F5EFE6]"],
 .cinema-interior-view [class*="bg-[#EFE8DD]"] {

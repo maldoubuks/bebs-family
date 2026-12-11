@@ -60,7 +60,12 @@ const DEFAULT_TMDB_API_KEY = '6774bdb74b5ab7f8c7106566902e9dcf';
 const ALLOCINE_PARTNER = 'QUNXZWItQWxsb0Npbuk';
 const allocineLookupCache = new Map();
 
+// api.allocine.fr ne répond plus (domaine introuvable) : chaque appel échouait
+// et ralentissait l'enrichissement des fiches. Les notes TMDB prennent le relais.
+const ALLOCINE_API_ENABLED = false;
+
 async function fetchAllocineRating(title, year, mediaType) {
+  if (!ALLOCINE_API_ENABLED) return null;
   const cacheKey = `${mediaType}:${title}:${year}`;
   if (allocineLookupCache.has(cacheKey)) return allocineLookupCache.get(cacheKey);
 
@@ -1903,6 +1908,24 @@ export default function App() {
   // --------------------------------------------------------------------------
   // E. MODALE FICHE DÉTAILLÉE FAÇON CINÉFAMILLE
   // --------------------------------------------------------------------------
+  // Échap ferme la fiche (ou la bande-annonce en premier) et le fond ne défile
+  // pas tant que la fiche est ouverte.
+  useEffect(() => {
+    if (!selectedItem) return undefined;
+    const onKey = (event) => {
+      if (event.key !== 'Escape') return;
+      if (showTrailer) setShowTrailer(false);
+      else setSelectedItem(null);
+    };
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [selectedItem, showTrailer]);
+
   const openDetailModal = async (item, shouldRefresh = true) => {
     setSelectedItem(item);
     setDetailMaloNote(item.noteMalo || '');
@@ -2100,22 +2123,37 @@ export default function App() {
         myPlatforms.includes(normalizePlatformName(provider.name))
       ));
     const unseen = availableCatalog.filter((item) => item.statut !== 'vu');
-    const sortedByMatch = (items) => [...items]
-      .sort((a, b) => b.scores.matchTotal - a.scores.matchTotal)
-      .slice(0, 8);
+    const byMatch = (a, b) => b.scores.matchTotal - a.scores.matchTotal;
+    // Chaque titre n'apparaît qu'une fois sur l'accueil : une rangée ne reprend
+    // jamais un titre déjà montré plus haut.
+    const shown = new Set();
+    const take = (items, limit = 12) => {
+      const picked = [...items].sort(byMatch).filter((item) => !shown.has(item.id)).slice(0, limit);
+      picked.forEach((item) => shown.add(item.id));
+      return picked;
+    };
     const genreMatch = (keywords) => unseen.filter((item) =>
       (item.genres || []).some((genre) => keywords.some((keyword) => genre.toLowerCase().includes(keyword)))
     );
+    const currentYear = new Date().getFullYear();
 
     return [
-      { title: 'À découvrir', items: sortedByMatch(unseen) },
-      { title: 'Comédies', items: sortedByMatch(genreMatch(['comédie', 'comedy'])) },
-      { title: 'Histoires et émotions', items: sortedByMatch(genreMatch(['drame', 'romance', 'émotion'])) },
-      { title: 'Suspense et enquêtes', items: sortedByMatch(genreMatch(['thriller', 'crime', 'mystère', 'action'])) },
-      { title: 'Aventure et imaginaire', items: sortedByMatch(genreMatch(['aventure', 'science-fiction', 'fantastique', 'animation'])) },
-      { title: 'Déjà vus', items: sortedByMatch(availableCatalog.filter((item) => item.statut === 'vu')) }
+      { title: 'Choisis pour vous', items: take(unseen, 10) },
+      { title: 'Nouveautés', items: take(unseen.filter((item) => Number(item.annee) >= currentYear - 1)) },
+      { title: 'Comédies', items: take(genreMatch(['comédie', 'comedy'])) },
+      { title: 'Histoires et émotions', items: take(genreMatch(['drame', 'romance', 'émotion'])) },
+      { title: 'Suspense et enquêtes', items: take(genreMatch(['thriller', 'crime', 'mystère', 'policier', 'enquête'])) },
+      { title: 'Aventure et imaginaire', items: take(genreMatch(['aventure', 'action', 'science-fiction', 'fantastique', 'animation'])) },
+      { title: 'Séries à commencer', items: take(unseen.filter((item) => item.type === 'Série')) },
+      { title: 'Films pour ce soir', items: take(unseen.filter((item) => item.type === 'Film')) },
+      { title: 'Déjà vus', items: take(availableCatalog.filter((item) => item.statut === 'vu')) }
     ].filter((section) => section.items.length > 0);
   }, [enrichedCatalog, myPlatforms]);
+
+  const navCounts = useMemo(() => ({
+    films: enrichedCatalog.filter((item) => item.type === 'Film').length,
+    toWatch: enrichedCatalog.filter((item) => item.statut !== 'vu').length
+  }), [enrichedCatalog]);
 
   const featuredItem = homepageRails[0]?.items[0] || enrichedCatalog[0] || null;
 
@@ -2211,6 +2249,7 @@ export default function App() {
       notify(`${r.emoji} Avis enregistré pour « ${item.titre} » : ${r.label}.`);
     } catch (err) {
       console.error('Unable to save film rating:', err);
+      setCatalog((prev) => prev.map((entry) => (entry.id === item.id ? item : entry)));
       notify('Impossible d’enregistrer cet avis. Réessaie.');
       return;
     }
@@ -2495,7 +2534,13 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
 
     const updateParallax = () => {
       const bounds = hero.getBoundingClientRect();
-      const offset = Math.min(96, Math.max(-24, (window.innerHeight - bounds.top) * 0.12));
+      // 0 au repos, puis l'image glisse un peu moins vite que la page quand on
+      // défile. Plafonné à la marge du zoom (scale 1.12 = 6 % de chaque côté)
+      // pour ne jamais découvrir le haut de l'affiche.
+      const maxOffset = bounds.height * 0.06;
+      const offset = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        ? 0
+        : Math.min(maxOffset, Math.max(0, -bounds.top * 0.15));
       hero.style.setProperty('--hero-parallax-y', `${offset}px`);
     };
 
@@ -2580,10 +2625,10 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
               {[
                 { id: 'home', label: 'Accueil', count: null },
                 { id: 'series', label: 'Séries', count: null },
-                { id: 'catalogue', label: 'Films', count: catalogueList.length },
+                { id: 'catalogue', label: 'Films', count: navCounts.films },
                 { id: 'quiz', label: 'Ce soir', count: null },
                 { id: 'calibrate', label: 'Critiquer', count: swipeQueue.length },
-                { id: 'maListe', label: 'Ma liste', count: catalogueList.length }
+                { id: 'maListe', label: 'Ma liste', count: navCounts.toWatch }
               ].map((tab) => {
                 const active = navSection === tab.id;
                 return (
@@ -2604,6 +2649,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                       } else if (tab.id === 'maListe') {
                         setStatusFilter('pas_vu');
                         setCatalogTypeFilter('ALL');
+                        setSearchQuery('');
                         setActiveTab('catalogue');
                       } else {
                         setActiveTab(tab.id);
@@ -2616,7 +2662,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                     }`}
                   >
                     <span>{tab.label}</span>
-                    {tab.count !== null && (
+                    {tab.count > 0 && (
                       <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${active ? 'bg-white/20 text-white' : 'bg-white/10 text-white/70'}`}>
                         {tab.count}
                       </span>
@@ -2630,7 +2676,8 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
               <button
                 type="button"
                 onClick={() => {
-                  setNavSection('catalogue');
+                  setNavSection('search');
+                  setStatusFilter('ALL');
                   setCatalogTypeFilter('ALL');
                   setActiveTab('catalogue');
                   window.setTimeout(() => {
@@ -3267,7 +3314,9 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                     <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
                       {currentStepObj.options.map((opt) => {
                         const selectedValues = quizAnswers[currentStepObj.key] || [];
-                        const isSelected = Array.isArray(selectedValues) && selectedValues.includes(opt.value);
+                        const isSelected = Array.isArray(selectedValues) && (
+                          opt.value === 'ALL' ? selectedValues.length === 0 : selectedValues.includes(opt.value)
+                        );
                         return (
                           <button
                             key={opt.value}
@@ -3295,14 +3344,15 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                     <div className="mt-3 flex items-center justify-between gap-3">
                       <button
                         type="button"
-                        onClick={() => setQuizAnswers((current) => ({ ...current, [currentStepObj.key]: [] }))}
-                        className={`rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
-                          (quizAnswers[currentStepObj.key] || []).length === 0
-                            ? 'border-[#C85A32] bg-[#C85A32] text-white'
-                            : 'border-[#E8DFD3] text-[#7A7167] hover:border-[#C85A32]'
-                        }`}
+                        onClick={() => {
+                          const skipped = { ...quizAnswers, [currentStepObj.key]: [] };
+                          setQuizAnswers(skipped);
+                          if (quizStep < QUIZ_STEPS.length - 1) setQuizStep((step) => step + 1);
+                          else runTop5Query(skipped, 1);
+                        }}
+                        className="rounded-xl border border-[#E8DFD3] px-3.5 py-2 text-xs font-bold text-[#7A7167] transition hover:border-[#C85A32] hover:text-[#C85A32]"
                       >
-                        Peu importe
+                        Peu importe, passer
                       </button>
                       <button
                         type="button"
@@ -3549,7 +3599,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                 <section className="rounded-xl border border-white/10 bg-[#151515] p-4 shadow-2xs sm:p-5">
                 <div className="mb-3 flex items-center justify-between">
                   <span className="text-sm font-bold text-white">
-                    Films disponibles
+                    Résultats pour « {searchQuery.trim()} »
                   </span>
                   {isSearchingTmdb && <Loader2 className="h-4 w-4 animate-spin text-[#3D6B52]" />}
                 </div>
@@ -4034,6 +4084,9 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
       {/* ====================================================================== */}
       {selectedItem && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={selectedItem.titre}
           className="cinema-detail-modal fixed inset-0 z-50 flex min-h-full items-start justify-center overflow-y-auto overscroll-contain bg-black/75 p-3 backdrop-blur-sm sm:p-6"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) setSelectedItem(null);
