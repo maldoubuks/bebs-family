@@ -31,7 +31,6 @@ import {
   Loader2,
   Download,
   Upload,
-  Archive,
   MessageSquare,
   Youtube,
   Key,
@@ -42,10 +41,6 @@ import {
   User,
   ArrowRight,
   Shuffle,
-  Rocket,
-  GitBranch,
-  Globe,
-  Bot,
   SlidersHorizontal,
   Plus as PlusIcon,
   Settings,
@@ -1288,7 +1283,6 @@ export default function App() {
   const [episodeLoading, setEpisodeLoading] = useState(false);
 
   // Export ZIP / JSON
-  const [isZipping, setIsZipping] = useState(false);
   const [jsonImportText, setJsonImportText] = useState('');
   const [showJsonImportBox, setShowJsonImportBox] = useState(false);
 
@@ -2378,7 +2372,9 @@ export default function App() {
       url: 'https://bebs-cine-family.vercel.app',
       myPlatforms,
       excludedTags,
-      items: enrichedCatalog
+      // Tout le catalogue, y compris les titres masqués par le seuil de qualité :
+      // une sauvegarde ne doit perdre aucun avis.
+      items: catalog
     };
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -2405,7 +2401,26 @@ export default function App() {
         const cleanItem = { ...item, id };
 
         const existing = catalog.find((entry) => entry.id === id || entry.titre?.toLowerCase() === cleanItem.titre?.toLowerCase());
-        const mergedItem = existing ? mergeCatalogReviewState(existing, cleanItem) : cleanItem;
+        // Une fiche importée complète la fiche existante, sans jamais l'effacer :
+        // seuls les champs renseignés sont repris, et un avis déjà donné l'emporte.
+        let mergedItem = cleanItem;
+        if (existing) {
+          const provided = Object.fromEntries(
+            Object.entries(cleanItem).filter(([, value]) => value !== undefined && value !== null && value !== '')
+          );
+          const keepExisting = (key) => existing[key] || provided[key] || existing[key] || null;
+          mergedItem = {
+            ...existing,
+            ...provided,
+            statut: existing.statut === 'vu' ? 'vu' : provided.statut || existing.statut || 'pas_vu',
+            noteMalo: keepExisting('noteMalo'),
+            noteMomo: keepExisting('noteMomo'),
+            commentaire: keepExisting('commentaire') || '',
+            notSeenMaloAt: keepExisting('notSeenMaloAt'),
+            notSeenMomoAt: keepExisting('notSeenMomoAt')
+          };
+        }
+        delete mergedItem.scores;
         mergedItem.id = existing?.id || id;
 
         if (user && !offlineMode) {
@@ -2426,217 +2441,6 @@ export default function App() {
     }
   };
 
-  const handleDownloadProjectZip = async () => {
-    setIsZipping(true);
-    try {
-      if (!window.JSZip) {
-        await new Promise((resolve, reject) => {
-          const script = document.createElement('script');
-          script.src = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
-          script.onload = resolve;
-          script.onerror = reject;
-          document.head.appendChild(script);
-        });
-      }
-
-      const zip = new window.JSZip();
-
-      zip.file(
-        'package.json',
-        JSON.stringify(
-          {
-            name: 'bebs-family',
-            private: true,
-            version: '1.0.0',
-            type: 'module',
-            scripts: {
-              dev: 'vite',
-              build: 'vite build',
-              preview: 'vite preview'
-            },
-            dependencies: {
-              firebase: '^11.0.0',
-              'lucide-react': '^0.460.0',
-              react: '^18.3.1',
-              'react-dom': '^18.3.1'
-            },
-            devDependencies: {
-              '@vitejs/plugin-react': '^4.3.3',
-              vite: '^6.0.0'
-            }
-          },
-          null,
-          2
-        )
-      );
-
-      zip.file(
-        'vite.config.js',
-        `import { defineConfig } from 'vite';
-import react from '@vitejs/plugin-react';
-
-export default defineConfig({
-  plugins: [react()],
-});
-`
-      );
-
-      zip.file(
-        'index.html',
-        `<!DOCTYPE html>
-<html lang="fr">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Bebs Family — Le salon cinéma de Malo & Momo</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-  </head>
-  <body class="bg-[#FAF6F0] text-[#2B2620] antialiased">
-    <div id="root"></div>
-    <script type="module" src="/src/main.jsx"></script>
-  </body>
-</html>
-`
-      );
-
-      zip.file(
-        'src/main.jsx',
-        `import React from 'react';
-import ReactDOM from 'react-dom/client';
-import App from './App.jsx';
-
-ReactDOM.createRoot(document.getElementById('root')).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>
-);
-`
-      );
-
-      zip.file(
-        'src/data/bdd_bebs_family.json',
-        JSON.stringify(
-          {
-            exportedAt: new Date().toISOString(),
-            app: 'Bebs Family',
-            url: 'https://bebs-cine-family.vercel.app',
-            tmdbApiKey,
-            myPlatforms,
-            excludedTags,
-            items: enrichedCatalog
-          },
-          null,
-          2
-        )
-      );
-
-      zip.file(
-        'src/App.jsx',
-        `import React, { useState, useMemo } from 'react';
-import bdd from './data/bdd_bebs_family.json';
-
-const TMDB_KEY = '${tmdbApiKey}';
-
-export default function App() {
-  const [items, setItems] = useState(bdd.items || []);
-  const [myPlatforms, setMyPlatforms] = useState(bdd.myPlatforms || ['Netflix', 'Prime Video', 'Disney+', 'Canal+']);
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState('pas_vu');
-
-  const filtered = useMemo(() => {
-    return items
-      .filter((i) => (status === 'ALL' ? true : i.statut === status))
-      .filter((i) => i.titre.toLowerCase().includes(search.toLowerCase()));
-  }, [items, search, status]);
-
-  return (
-    <div className="min-h-screen bg-[#FAF6F0] text-[#2B2620] p-6">
-      <div className="max-w-5xl mx-auto space-y-6">
-        <header className="border-b border-[#E8DFD3] pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-black text-[#2B2620]">Bebs <span className="text-[#C85A32]">Family</span></h1>
-            <p className="text-xs text-[#7A7167]">Le salon cinéma de Malo & Momo • bebs-cine-family.vercel.app</p>
-          </div>
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Rechercher un film ou une série..."
-            className="rounded-xl border border-[#E8DFD3] bg-white px-3.5 py-2 text-xs w-64"
-          />
-        </header>
-
-        <div className="flex gap-2">
-          {['pas_vu', 'vu', 'ALL'].map((st) => (
-            <button
-              key={st}
-              onClick={() => setStatus(st)}
-              className={\`px-4 py-2 rounded-xl text-xs font-bold \${status === st ? 'bg-[#C85A32] text-white' : 'bg-white border border-[#E8DFD3]'}\`}
-            >
-              {st === 'pas_vu' ? 'À voir' : st === 'vu' ? 'Déjà vus' : 'Tout'}
-            </button>
-          ))}
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filtered.map((item) => (
-            <div key={item.id} className="rounded-2xl bg-white border border-[#E8DFD3] overflow-hidden shadow-xs">
-              {item.posterUrl && <img src={item.posterUrl} alt={item.titre} className="h-52 w-full object-cover" />}
-              <div className="p-4">
-                <div className="text-[11px] font-bold text-[#7A7167]">{item.type} • {item.annee} • {item.duree}</div>
-                <h2 className="text-base font-extrabold mt-0.5">{item.titre}</h2>
-                <p className="text-xs text-[#5C544B] mt-2 line-clamp-3">{item.synopsis}</p>
-                <div className="mt-3 flex flex-wrap gap-1">
-                  {(item.plateformes || []).map((p) => (
-                    <span key={p} className="rounded bg-[#F5EFE6] px-2 py-0.5 text-[10px] font-bold">{p}</span>
-                  ))}
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-`
-      );
-
-      zip.file(
-        'README.md',
-        `# 🍿 Bebs Family (https://bebs-cine-family.vercel.app)
-
-Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officielle TMDB et synchronisée en temps réel.
-
-## 1. Déploiement sur Vercel en 2 minutes
-1. Dépose les fichiers de ce dossier dans un dépôt GitHub (\`bebs-cine-family\`).
-2. Va sur **[vercel.com](https://vercel.com)** → **Add New Project** → sélectionne \`bebs-cine-family\` → **Deploy**.
-3. Ton application est accessible sur **https://bebs-cine-family.vercel.app** !
-
-## 2. Synchronisation temps réel Firebase
-1. Crée un projet gratuit sur **[console.firebase.google.com](https://console.firebase.google.com)**.
-2. Active **Authentication (Anonyme)** et **Firestore Database**.
-3. Copie ta \`firebaseConfig\` dans \`src/App.jsx\`.
-`
-      );
-
-      const blob = await zip.generateAsync({ type: 'blob' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'bebs-family.zip';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      notify('📦 Projet complet bebs-family.zip téléchargé !');
-    } catch (err) {
-      console.error(err);
-      notify('Erreur lors de la création du ZIP.');
-    } finally {
-      setIsZipping(false);
-    }
-  };
 
   const isCinemaHome = activeTab === 'home';
 
@@ -4135,136 +3939,46 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                 Sauvegarde et options avancées
               </summary>
               <div className="mt-4">
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-              {/* Carte 1 : Télécharger le ZIP complet + Importer/Exporter JSON */}
-              <section className="flex flex-col justify-between rounded-3xl border border-[#E8DFD3] bg-white p-6 shadow-2xs">
-                <div>
-                  <div className="flex items-center gap-2.5">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#C85A32] text-white">
-                      <Archive className="h-5 w-5" />
-                    </div>
-                    <div>
-                      <h2 className="text-base font-black text-[#2B2620]">
-                        Télécharger le Projet Complet (.zip)
-                      </h2>
-                      <p className="text-xs text-[#7A7167]">
-                        bebs-family.zip • Prêt pour bebs-cine-family.vercel.app
-                      </p>
-                    </div>
-                  </div>
+            <section className="rounded-3xl border border-[#E8DFD3] bg-white p-6 shadow-2xs">
+              <h2 className="text-base font-black text-[#2B2620]">Sauvegarder vos avis</h2>
+              <p className="mt-1 text-xs leading-relaxed text-[#5C544B]">
+                Vos {catalog.length} titres et vos notes sont synchronisés automatiquement. Ce fichier sert de copie de secours.
+              </p>
+              <div className="mt-4 flex flex-wrap gap-2.5">
+                <button
+                  onClick={handleExportJson}
+                  className="flex items-center justify-center gap-2 rounded-2xl bg-[#C85A32] px-4 py-3 text-xs font-extrabold text-white hover:bg-[#b24d29]"
+                >
+                  <Download className="h-4 w-4" />
+                  Télécharger la sauvegarde (.json)
+                </button>
+                <button
+                  onClick={() => setShowJsonImportBox((prev) => !prev)}
+                  className="flex items-center justify-center gap-2 rounded-2xl border border-[#E8DFD3] px-4 py-3 text-xs font-extrabold text-[#2B2620] hover:border-[#C85A32]"
+                >
+                  <Upload className="h-4 w-4 text-[#C85A32]" />
+                  Importer une sauvegarde
+                </button>
+              </div>
 
-                  <p className="mt-4 text-xs leading-relaxed text-[#5C544B]">
-                    Télécharge l'archive complète prête pour <strong>GitHub</strong> et <strong>Vercel</strong> avec votre clé TMDB pré-configurée et <code className="rounded bg-[#FAF6F0] px-1.5 py-0.5 font-bold text-[#C85A32]">src/data/bdd_bebs_family.json</code> contenant vos {catalog.length} titres synchronisés.
-                  </p>
-
-                  <div className="mt-5 flex flex-col gap-2.5 sm:flex-row">
-                    <button
-                      onClick={handleDownloadProjectZip}
-                      disabled={isZipping}
-                      className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-[#C85A32] px-4 py-3 text-xs font-extrabold text-white shadow-2xs hover:bg-[#b24d29] disabled:opacity-50"
-                    >
-                      {isZipping ? (
-                        <>
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                          Création du ZIP...
-                        </>
-                      ) : (
-                        <>
-                          <Archive className="h-4 w-4" />
-                          📦 Télécharger le Projet Complet (.zip)
-                        </>
-                      )}
-                    </button>
-
-                    <button
-                      onClick={handleExportJson}
-                      className="flex items-center justify-center gap-2 rounded-2xl border border-[#E8DFD3] bg-[#FAF6F0] px-4 py-3 text-xs font-extrabold text-[#2B2620] hover:border-[#C85A32]"
-                    >
-                      <Download className="h-4 w-4 text-[#C85A32]" />
-                      BDD (.json)
-                    </button>
-                  </div>
-                </div>
-
-                {/* Synchronisation JSON depuis Gemini */}
-                <div className="mt-6 border-t border-[#F0E9DF] pt-4">
+              {showJsonImportBox && (
+                <div className="mt-3 space-y-2">
+                  <textarea
+                    rows={4}
+                    value={jsonImportText}
+                    onChange={(e) => setJsonImportText(e.target.value)}
+                    placeholder="Colle ici le contenu d’un fichier de sauvegarde (.json) pour fusionner ses titres..."
+                    className="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF6F0] p-3 text-xs text-[#2B2620] focus:border-[#3D6B52] focus:outline-none"
+                  />
                   <button
-                    onClick={() => setShowJsonImportBox((prev) => !prev)}
-                    className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#3D6B52] hover:underline"
+                    onClick={handleImportJson}
+                    className="rounded-xl bg-[#3D6B52] px-4 py-2 text-xs font-extrabold text-white"
                   >
-                    <Upload className="h-3.5 w-3.5" />
-                    📥 Importer une MAJ Gemini (.json)
+                    Fusionner dans Bebs Family
                   </button>
-
-                  {showJsonImportBox && (
-                    <div className="mt-3 space-y-2">
-                      <textarea
-                        rows={4}
-                        value={jsonImportText}
-                        onChange={(e) => setJsonImportText(e.target.value)}
-                        placeholder="Colle ici le JSON généré dans la conversation Gemini pour fusionner les nouveaux films..."
-                        className="w-full rounded-xl border border-[#E8DFD3] bg-[#FAF6F0] p-3 text-xs text-[#2B2620] focus:border-[#3D6B52] focus:outline-none"
-                      />
-                      <button
-                        onClick={handleImportJson}
-                        className="rounded-xl bg-[#3D6B52] px-4 py-2 text-xs font-extrabold text-white"
-                      >
-                        Fusionner dans Bebs Family
-                      </button>
-                    </div>
-                  )}
                 </div>
-              </section>
-
-              {/* Carte 2 : Guide Déploiement Vercel & Firebase */}
-              <section className="rounded-3xl border border-[#E8DFD3] bg-white p-6 shadow-2xs">
-                <div className="flex items-center gap-2.5">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#3D6B52] text-white">
-                    <Rocket className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <h2 className="text-base font-black text-[#2B2620]">
-                      Déploiement sur bebs-cine-family.vercel.app
-                    </h2>
-                    <p className="text-xs text-[#7A7167]">
-                      GitHub + Vercel + Firebase Firestore
-                    </p>
-                  </div>
-                </div>
-
-                <ol className="mt-4 space-y-3 text-xs leading-relaxed text-[#5C544B]">
-                  <li className="rounded-2xl border border-[#F0E9DF] bg-[#FAF6F0] p-3">
-                    <div className="flex items-center gap-1.5 font-extrabold text-[#2B2620]">
-                      <GitBranch className="h-3.5 w-3.5 text-[#C85A32]" />
-                      1. Déposer le ZIP sur GitHub
-                    </div>
-                    <p className="mt-1">
-                      Décompresse <code className="font-bold">bebs-family.zip</code> et dépose les fichiers dans un dépôt GitHub (<code className="font-bold">bebs-cine-family</code>).
-                    </p>
-                  </li>
-
-                  <li className="rounded-2xl border border-[#F0E9DF] bg-[#FAF6F0] p-3">
-                    <div className="flex items-center gap-1.5 font-extrabold text-[#2B2620]">
-                      <Globe className="h-3.5 w-3.5 text-[#3D6B52]" />
-                      2. Publier sur Vercel
-                    </div>
-                    <p className="mt-1">
-                      Importe le dépôt sur <strong>vercel.com</strong> et clique sur <strong>Deploy</strong> : ton site est en ligne sur <code className="font-bold">https://bebs-cine-family.vercel.app</code> !
-                    </p>
-                  </li>
-
-                  <li className="rounded-2xl border border-[#F0E9DF] bg-[#FAF6F0] p-3">
-                    <div className="flex items-center gap-1.5 font-extrabold text-[#2B2620]">
-                      <Bot className="h-3.5 w-3.5 text-[#C85A32]" />
-                      3. Mises à jour automatiques avec Google Jules
-                    </div>
-                    <p className="mt-1">
-                      Relie ton dépôt sur <strong>jules.google.com</strong> : chaque évolution demandée est poussée automatiquement vers Vercel.
-                    </p>
-                  </li>
-                </ol>
-              </section>
-            </div>
+              )}
+            </section>
               </div>
             </details>
           </div>
