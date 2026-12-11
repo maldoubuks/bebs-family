@@ -53,6 +53,7 @@ import {
   qualityFor,
   isFrenchTitle,
   buildTasteProfile,
+  tasteScore,
   scoreTonight,
   pickTonight,
   saveTonightPick,
@@ -1252,6 +1253,16 @@ export default function App() {
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showImportMenu, setShowImportMenu] = useState(false);
   const [importQuantity, setImportQuantity] = useState(200);
+  const [showCustomImport, setShowCustomImport] = useState(false);
+  const [customImport, setCustomImport] = useState({
+    quantity: 50,
+    formats: ['movie', 'tv'],
+    moods: [],
+    language: 'ALL',
+    order: 'top',
+    onlyMine: true,
+    strict: true
+  });
 
   // Navigation 4 onglets principaux
   const [activeTab, setActiveTab] = useState('home'); // 'home' | 'quiz' | 'catalogue' | 'calibrate' | 'dna_deploy'
@@ -1758,7 +1769,7 @@ export default function App() {
   }, [loading, tmdbApiKey, catalog, user, offlineMode]);
 
   // Charge les pages populaires par lots, puis vérifie la fiche et les offres françaises.
-  const handleMassImportFromTmdb = async (explicitKey, quantity = importQuantity) => {
+  const handleMassImportFromTmdb = async (explicitKey, quantity = importQuantity, custom = null) => {
     const key = explicitKey || tmdbApiKey;
     if (!key) {
       setShowTmdbModal(true);
@@ -1776,7 +1787,14 @@ export default function App() {
       const maxRounds = 6;
       const existingIds = new Set(catalog.map((item) => item.id));
       const existingTitles = new Set(catalog.map((item) => item.titre.toLowerCase().trim()));
-      let page = catalogImportPage;
+      // Import sur mesure : on repart de la première page (les titres déjà
+      // présents sont sautés) et on écarte ce qui ressemble à vos déceptions.
+      let page = custom ? 1 : catalogImportPage;
+      const tasteProfile = custom ? buildTasteProfile(catalog) : null;
+      const mediaTypesToImport = custom?.formats?.length ? custom.formats : ['movie', 'tv'];
+      const moodsToImport = custom?.moods?.length ? custom.moods : [null];
+      const myProviderIds = STREAMING_PLATFORMS.filter((p) => myPlatforms.includes(p.id)).map((p) => p.tmdbId).join('|');
+      const recentFrom = `${new Date().getFullYear() - 3}-01-01`;
       let lastPage = page;
       let addedCount = 0;
       let verifiedCount = 0;
@@ -1788,30 +1806,52 @@ export default function App() {
         lastPage = Math.min(500, firstPage + pagesPerRound - 1);
         const candidates = [];
 
-        for (const mediaType of ['movie', 'tv']) {
-          for (let current = firstPage; current <= lastPage; current += 1) {
-            const params = new URLSearchParams({
-              api_key: key,
-              language: 'fr-FR',
-              sort_by: 'popularity.desc',
-              include_adult: 'false',
-              page: String(current),
-              watch_region: 'FR',
-              with_watch_monetization_types: 'flatrate|free|ads',
-              'vote_count.gte': mediaType === 'movie' ? '80' : '40',
-              'vote_average.gte': String(MINIMUM_TMDB_RATING),
-              [mediaType === 'movie' ? 'primary_release_date.gte' : 'first_air_date.gte']: `${MINIMUM_RELEASE_YEAR}-01-01`
-            });
-            const response = await fetch(
-              `https://api.themoviedb.org/3/discover/${mediaType}?${params.toString()}`
-            );
-            if (!response.ok) throw new Error(`TMDB ${mediaType} search failed (${response.status})`);
-            const data = await response.json();
-            (data.results || [])
-              .filter((entry) => isEligibleTmdbCandidate({ ...entry, media_type: mediaType }))
-              .forEach((entry) => candidates.push({ ...entry, media_type: mediaType }));
+        const discoverQueries = [];
+        for (const mediaType of mediaTypesToImport) {
+          for (const moodValue of moodsToImport) {
+            for (let current = firstPage; current <= lastPage; current += 1) {
+              const dateKey = mediaType === 'movie' ? 'primary_release_date.gte' : 'first_air_date.gte';
+              const params = new URLSearchParams({
+                api_key: key,
+                language: 'fr-FR',
+                sort_by: 'popularity.desc',
+                include_adult: 'false',
+                page: String(current),
+                watch_region: 'FR',
+                with_watch_monetization_types: 'flatrate|free|ads',
+                'vote_count.gte': mediaType === 'movie' ? '80' : '40',
+                'vote_average.gte': String(MINIMUM_TMDB_RATING),
+                [dateKey]: `${MINIMUM_RELEASE_YEAR}-01-01`
+              });
+              if (custom) {
+                const mood = moodValue ? TONIGHT_MOOD_MAP[moodValue] : null;
+                const spec = mood?.[mediaType] || {};
+                if (spec.genres) params.set('with_genres', spec.genres);
+                if (spec.keywords) params.set('with_keywords', spec.keywords);
+                if (mood?.language) params.set('with_original_language', mood.language);
+                else if (custom.language !== 'ALL') params.set('with_original_language', custom.language);
+                if (custom.strict) {
+                  const [minVote, minCount] = qualityFor(moodValue ? [moodValue] : [], mediaType);
+                  params.set('vote_average.gte', String(minVote));
+                  params.set('vote_count.gte', String(custom.order === 'recent' ? Math.round(minCount / 3) : minCount));
+                }
+                if (custom.order === 'top') params.set('sort_by', 'vote_count.desc');
+                if (custom.order === 'recent') params.set(dateKey, recentFrom);
+                if (custom.onlyMine && myProviderIds) params.set('with_watch_providers', myProviderIds);
+              }
+              discoverQueries.push({ mediaType, url: `https://api.themoviedb.org/3/discover/${mediaType}?${params.toString()}` });
+            }
           }
         }
+        const discoverResults = await Promise.all(discoverQueries.map(async ({ mediaType, url }) => {
+          const response = await fetch(url);
+          if (!response.ok) throw new Error(`TMDB ${mediaType} search failed (${response.status})`);
+          const data = await response.json();
+          return (data.results || []).map((entry) => ({ ...entry, media_type: mediaType }));
+        }));
+        discoverResults.flat()
+          .filter((entry) => isEligibleTmdbCandidate(entry))
+          .forEach((entry) => candidates.push(entry));
 
         const uniqueCandidates = [];
         candidates.forEach((candidate) => {
@@ -1831,6 +1871,13 @@ export default function App() {
             try {
               const full = await fetchFullTmdbItem(candidate.id, candidate.media_type, key);
               if (!full || !hasNoCostOffer(full)) continue;
+              if (custom?.onlyMine && myPlatforms.length > 0) {
+                const onMine = getAvailabilityProviders(full).some((provider) =>
+                  myPlatforms.includes(normalizePlatformName(provider.name))
+                );
+                if (!onMine) continue;
+              }
+              if (tasteProfile && tasteScore(full, tasteProfile) < -1) continue;
               const newDoc = {
                 ...full,
                 id: docId,
@@ -1845,7 +1892,11 @@ export default function App() {
               if (user && !offlineMode) {
                 await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family', docId), newDoc);
               } else {
-                setCatalog((prev) => [newDoc, ...prev]);
+                setCatalog((prev) => {
+                  const next = [newDoc, ...prev];
+                  saveCatalogBackup(next);
+                  return next;
+                });
               }
               if (newDoc.disponibilite?.verified) verifiedCount += 1;
               addedCount += 1;
@@ -1863,19 +1914,23 @@ export default function App() {
         if (lastPage >= 500) break;
         page = lastPage + 1;
       }
-      const nextPage = lastPage >= 500 ? 1 : lastPage + 1;
-      setCatalogImportPage(nextPage);
-      try {
-        localStorage.setItem('bebs_family_catalog_page', String(nextPage));
-      } catch {
-        console.error('Unable to save the next catalogue page locally.');
+      if (!custom) {
+        const nextPage = lastPage >= 500 ? 1 : lastPage + 1;
+        setCatalogImportPage(nextPage);
+        try {
+          localStorage.setItem('bebs_family_catalog_page', String(nextPage));
+        } catch {
+          console.error('Unable to save the next catalogue page locally.');
+        }
       }
       notify(
         addedCount > 0
           ? `${addedCount} titres ajoutés, ${verifiedCount} disponibilités vérifiées. Les autres seront vérifiées à l’ouverture de leur fiche.${failedCount ? ` ${failedCount} titres n’ont pas pu être ajoutés.` : ''}`
           : failedCount
             ? `${failedCount} titres n’ont pas pu être ajoutés. Réessaie dans un instant.`
-            : 'Aucun nouveau titre dans ce lot. Le lot suivant est prêt.'
+            : custom
+              ? 'Aucun nouveau titre pour ces critères. Essayez d’élargir les envies ou le format.'
+              : 'Aucun nouveau titre dans ce lot. Le lot suivant est prêt.'
       );
     } catch (err) {
       console.error(err);
@@ -2809,6 +2864,15 @@ export default function App() {
                         {quantity} titres
                       </button>
                     ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowImportMenu(false);
+                        setShowCustomImport(true);
+                      }}
+                    >
+                      ✨ Import sur mesure…
+                    </button>
                   </div>
                 )}
               </div>
@@ -4578,6 +4642,124 @@ export default function App() {
       {/* ====================================================================== */}
       {/* MODALE 2 : CLÉ API OFFICIELLE TMDB                                     */}
       {/* ====================================================================== */}
+      {showCustomImport && (() => {
+        const chip = (active) =>
+          `rounded-full border px-3 py-1.5 text-sm font-bold transition ${
+            active ? 'border-[#E50914] bg-[#E50914] text-[#ffffff]' : 'border-[#3a3a3a] bg-[#242424] text-[#d4d4d4] hover:border-[#777777]'
+          }`;
+        const set = (patch) => setCustomImport((current) => ({ ...current, ...patch }));
+        const toggleIn = (list, value) => (list.includes(value) ? list.filter((entry) => entry !== value) : [...list, value]);
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#000000]/70 p-4"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) setShowCustomImport(false);
+            }}
+          >
+            <div role="dialog" aria-modal="true" aria-label="Import sur mesure" className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-[#2e2e2e] bg-[#181818] p-6 text-[#ffffff] shadow-2xl">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <h3 className="text-xl font-black">Import sur mesure</h3>
+                  <p className="mt-1 text-sm text-[#a3a3a3]">Choisissez ce que vous voulez ajouter à votre liste.</p>
+                </div>
+                <button type="button" aria-label="Fermer" onClick={() => setShowCustomImport(false)} className="rounded-full p-1.5 text-[#a3a3a3] hover:text-[#ffffff]">
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              <div className="mt-5 space-y-5">
+                <div>
+                  <p className="mb-2 text-xs font-black uppercase tracking-wider text-[#a3a3a3]">Combien</p>
+                  <div className="flex flex-wrap gap-2">
+                    {[20, 50, 100, 200].map((quantity) => (
+                      <button key={quantity} type="button" className={chip(customImport.quantity === quantity)} onClick={() => set({ quantity })}>
+                        {quantity} titres
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <p className="mb-2 text-xs font-black uppercase tracking-wider text-[#a3a3a3]">Format</p>
+                  <div className="flex flex-wrap gap-2">
+                    {[['movie', '🎬 Films'], ['tv', '📺 Séries']].map(([value, label]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        className={chip(customImport.formats.includes(value))}
+                        onClick={() => {
+                          const formats = toggleIn(customImport.formats, value);
+                          set({ formats: formats.length ? formats : [value] });
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <p className="mb-2 text-xs font-black uppercase tracking-wider text-[#a3a3a3]">Envies <span className="normal-case tracking-normal text-[#737373]">(aucune = de tout)</span></p>
+                  <div className="flex flex-wrap gap-2">
+                    {TONIGHT_MOODS.map((mood) => (
+                      <button key={mood.value} type="button" className={chip(customImport.moods.includes(mood.value))} onClick={() => set({ moods: toggleIn(customImport.moods, mood.value) })}>
+                        {mood.emoji} {mood.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <p className="mb-2 text-xs font-black uppercase tracking-wider text-[#a3a3a3]">Langue d’origine</p>
+                  <div className="flex flex-wrap gap-2">
+                    {[['ALL', '🌍 Toutes'], ['fr', '🇫🇷 Français'], ['en', '🇬🇧 Anglais']].map(([value, label]) => (
+                      <button key={value} type="button" className={chip(customImport.language === value)} onClick={() => set({ language: value })}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <p className="mb-2 text-xs font-black uppercase tracking-wider text-[#a3a3a3]">Priorité</p>
+                  <div className="flex flex-wrap gap-2">
+                    {[['top', '🏆 Les incontournables'], ['popular', '🔥 Populaires du moment'], ['recent', '🆕 Sortis ces 3 dernières années']].map(([value, label]) => (
+                      <button key={value} type="button" className={chip(customImport.order === value)} onClick={() => set({ order: value })}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="flex cursor-pointer items-center gap-3 text-sm font-semibold">
+                    <input type="checkbox" className="h-4 w-4 accent-[#E50914]" checked={customImport.onlyMine} onChange={(event) => set({ onlyMine: event.target.checked })} />
+                    Seulement sur nos plateformes
+                  </label>
+                  <label className="flex cursor-pointer items-center gap-3 text-sm font-semibold">
+                    <input type="checkbox" className="h-4 w-4 accent-[#E50914]" checked={customImport.strict} onChange={(event) => set({ strict: event.target.checked })} />
+                    Que des titres très bien notés (« jamais déçus »)
+                  </label>
+                  <p className="text-xs text-[#737373]">Les titres qui ressemblent à ce que vous avez noté « Pas ouf » ou « Nul » sont écartés.</p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={isMassImportingTmdb}
+                onClick={() => {
+                  setShowCustomImport(false);
+                  handleMassImportFromTmdb(undefined, customImport.quantity, customImport);
+                }}
+                className="mt-6 w-full rounded-lg bg-[#ffffff] px-5 py-3 text-sm font-extrabold text-[#141414] transition hover:bg-[#e5e5e5] disabled:opacity-50"
+              >
+                Ajouter {customImport.quantity} titres
+              </button>
+            </div>
+          </div>
+        );
+      })()}
+
       {showTmdbModal && (
         <div className="cinema-settings-modal fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
           <div className="cinema-settings-modal__panel w-full max-w-lg rounded-3xl border border-[#E8DFD3] bg-white p-6 shadow-2xl">
