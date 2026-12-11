@@ -702,6 +702,22 @@ function mergeWithInitialCatalog(items) {
   ];
 }
 
+function mergeCatalogReviewState(existingItem, incomingItem) {
+  return {
+    ...incomingItem,
+    statut: existingItem?.statut ?? incomingItem?.statut ?? 'pas_vu',
+    noteMalo: existingItem?.noteMalo ?? incomingItem?.noteMalo ?? null,
+    noteMomo: existingItem?.noteMomo ?? incomingItem?.noteMomo ?? null,
+    commentaire: existingItem?.commentaire ?? incomingItem?.commentaire ?? ''
+  };
+}
+
+function saveCatalogBackup(items) {
+  try {
+    localStorage.setItem('bebs_family_catalog_backup', JSON.stringify(items));
+  } catch {}
+}
+
 // ============================================================================
 // 4. MOTEUR D'ANALYSE ADN EN TEMPS RÉEL (CALIBRÉ MALO & MOMO)
 // ============================================================================
@@ -1998,10 +2014,13 @@ export default function App() {
     };
 
     try {
+      setCatalog((prev) => {
+        const next = prev.map((x) => (x.id === selectedItem.id ? { ...x, ...updates } : x));
+        saveCatalogBackup(next);
+        return next;
+      });
       if (user && !offlineMode) {
         await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family', selectedItem.id), updates);
-      } else {
-        setCatalog((prev) => prev.map((x) => (x.id === selectedItem.id ? { ...x, ...updates } : x)));
       }
       setSelectedItem((prev) => ({ ...prev, ...updates }));
       notify(`💾 Avis enregistrés pour "${selectedItem.titre}" !`);
@@ -2120,10 +2139,13 @@ export default function App() {
     }
 
     try {
+      setCatalog((prev) => {
+        const next = prev.map((x) => (x.id === item.id ? { ...x, ...updates } : x));
+        saveCatalogBackup(next);
+        return next;
+      });
       if (user && !offlineMode) {
         await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family', item.id), updates);
-      } else {
-        setCatalog((prev) => prev.map((x) => (x.id === item.id ? { ...x, ...updates } : x)));
       }
       const r = REACTION_MAP[reactionId];
       notify(`${r.emoji} Avis enregistré pour « ${item.titre} » : ${r.label}.`);
@@ -2170,14 +2192,20 @@ export default function App() {
       for (const item of list) {
         const id = item.id || `import-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
         const cleanItem = { ...item, id };
+
+        const existing = catalog.find((entry) => entry.id === id || entry.titre?.toLowerCase() === cleanItem.titre?.toLowerCase());
+        const mergedItem = existing ? mergeCatalogReviewState(existing, cleanItem) : cleanItem;
+        mergedItem.id = existing?.id || id;
+
         if (user && !offlineMode) {
-          await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family', id), cleanItem);
-        } else {
-          setCatalog((prev) => {
-            const exists = prev.some((p) => p.id === id);
-            return exists ? prev.map((p) => (p.id === id ? cleanItem : p)) : [cleanItem, ...prev];
-          });
+          await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family', mergedItem.id), mergedItem);
         }
+        setCatalog((prev) => {
+          const exists = prev.some((p) => p.id === mergedItem.id);
+          const next = exists ? prev.map((p) => (p.id === mergedItem.id ? mergedItem : p)) : [mergedItem, ...prev];
+          saveCatalogBackup(next);
+          return next;
+        });
       }
       setJsonImportText('');
       setShowJsonImportBox(false);
