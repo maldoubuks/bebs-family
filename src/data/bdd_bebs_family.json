@@ -1,0 +1,1016 @@
+{
+  "exportedAt": "2026-12-11T13:26:12.551Z",
+  "app": "Bebs Family",
+  "url": "https://bebs-cine-family.vercel.app",
+  "tmdbApiKey": "6774bdb74b5ab7f8c7106566902e9dcf",
+  "myPlatforms": [
+    "Netflix",
+    "Prime Video",
+    "Disney+",
+    "Canal+"
+  ],
+  "excludedTags": [
+    "lent"
+  ],
+  "items": [
+    {
+      "id": "ce-qui-nous-lie",
+      "genres": [
+        "Comédie dramatique",
+        "Émotion",
+        "Comédie française"
+      ],
+      "casting": [
+        "Pio Marmaï",
+        "Ana Girardot",
+        "François Civil",
+        "Jean-Marc Roulot",
+        "María Valverde"
+      ],
+      "trailerYoutubeKey": "fQZfFB0IecY",
+      "palette": "from-amber-200 via-rose-100 to-stone-100",
+      "annee": 2017,
+      "synopsis": "Jean revient en Bourgogne au chevet de son père et retrouve sa sœur Juliette et son frère Jérémie. Au fil des vendanges et des saisons, ils réapprennent à s'aimer.",
+      "realisateur": "Cédric Klapisch",
+      "tmdbVote": 6.9,
+      "warnings": [],
+      "ambiance": "Émotion & Famille",
+      "posterUrl": "https://image.tmdb.org/t/p/w500/7ufYH6THjpZUmYbT9ygwvD7z61C.jpg",
+      "plateformes": [
+        "Netflix",
+        "Prime Video"
+      ],
+      "commentaire": "",
+      "titre": "Ce qui nous lie",
+      "da": {
+        "humour": 4,
+        "doudou": 5,
+        "rythme": 4,
+        "emotion": 5
+      },
+      "statut": "pas_vu",
+      "noteMomo": null,
+      "dureeMin": 113,
+      "duree": "1h53",
+      "type": "Film",
+      "noteMalo": null,
+      "backdropUrl": "https://image.tmdb.org/t/p/w1280/7CMN3rhnPMNuQ9L0L25dKwMBsq7.jpg",
+      "scores": {
+        "matchTotal": 99,
+        "matchMalo": 98,
+        "matchMomo": 99
+      }
+    },
+    {
+      "id": "dix-pour-cent",
+      "statut": "vu",
+      "dureeMin": 52,
+      "duree": "4 saisons",
+      "realisateur": "Fanny Herrero",
+      "trailerYoutubeKey": "garltKyX40Y",
+      "noteMalo": "trop_bien",
+      "type": "Série",
+      "titre": "Dix pour cent",
+      "noteMomo": "trop_bien",
+      "casting": [
+        "Camille Cottin",
+        "Thibault de Montalembert",
+        "Grégory Montel",
+        "Liliane Rovère",
+        "Laure Calamy"
+      ],
+      "synopsis": "Dans une grande agence artistique parisienne, quatre agents se démènent chaque jour pour sauver les carrières et gérer les caprices de vraies stars.",
+      "tmdbVote": 7.7,
+      "annee": 2015,
+      "genres": [
+        "Comédie",
+        "Comédie dramatique",
+        "Série française"
+      ],
+      "warnings": [],
+      "palette": "from-amber-200 via-stone-200 to-stone-100",
+      "backdropUrl": "https://image.tmdb.org/t/p/w1280/4hmHHZnanKEb1fLTkmYePvENmuI.jpg",
+      "ambiance": "Comédie rythmée",
+      "plateformes": [
+        "Netflix"
+      ],
+      "commentaire": "Incroyable : rythme effréné, écriture ciselée et attachement immédiat.",
+      "da": {
+        "rythme": 5,
+        "humour": 5,
+        "doudou": 4,
+        "emotion": 4
+      },
+      "posterUrl": "https://image.tmdb.org/t/p/w500/uaMz2KWw7AQTQX4iXManVjBAztA.jpg",
+      "scores": {
+        "matchTotal": 98,
+        "matchMalo": 99,
+        "matchMomo": 96
+      }
+    },
+    {
+      "id": "drole",
+      "noteMalo": null,
+      "backdropUrl": "https://image.tmdb.org/t/p/w1280/nxqRVJ3QP76CZBaunWl42hQVK0.jpg",
+      "duree": "1 saison",
+      "dureeMin": 45,
+      "genres": [
+        "Comédie dramatique",
+        "Comédie",
+        "Série française"
+      ],
+      "da": {
+        "doudou": 5,
+        "humour": 4,
+        "emotion": 4,
+        "rythme": 5
+      },
+      "noteMomo": null,
+      "plateformes": [
+        "Netflix"
+      ],
+      "commentaire": "",
+      "titre": "Drôle",
+      "statut": "pas_vu",
+      "warnings": [],
+      "ambiance": "Soleil & Bande de potes",
+      "annee": 2022,
+      "trailerYoutubeKey": null,
+      "synopsis": "Par la créatrice de Dix pour cent : le quotidien bouillonnant de quatre jeunes humoristes liés par une amitié indéfectible qui galèrent pour percer à Paris.",
+      "realisateur": "Fanny Herrero",
+      "tmdbVote": 7,
+      "posterUrl": "https://image.tmdb.org/t/p/w500/45i9VujUbQITmHl3QE3eNs9ZUv3.jpg",
+      "casting": [
+        "Cloris Leachman",
+        "Lisa Whelchel",
+        "Kim Fields",
+        "Mindy Cohn",
+        "Nancy McKeon"
+      ],
+      "type": "Série",
+      "palette": "from-amber-200 via-orange-100 to-stone-100",
+      "scores": {
+        "matchTotal": 99,
+        "matchMalo": 99,
+        "matchMomo": 98
+      }
+    },
+    {
+      "id": "en-fanfare",
+      "palette": "from-yellow-200 via-amber-100 to-stone-100",
+      "tmdbVote": 7.3,
+      "synopsis": "Thibaut, chef d'orchestre célèbre, découvre qu'il a été adopté et retrouve son frère biologique Jimmy, ouvrier et tromboniste dans une fanfare du Nord.",
+      "ambiance": "Émotion & Famille",
+      "casting": [
+        "Benjamin Lavernhe",
+        "Pierre Lottin",
+        "Sarah Suco",
+        "Clémence Massart-Weit",
+        "Ludmila Mikaël"
+      ],
+      "annee": 2024,
+      "type": "Film",
+      "warnings": [],
+      "commentaire": "Masterclass : drôle, humain, rythmé et ultra-émouvant.",
+      "plateformes": [
+        "Canal+"
+      ],
+      "posterUrl": "https://image.tmdb.org/t/p/w500/knB9YhFbWjAjHwD3a3W9fhfoOuW.jpg",
+      "backdropUrl": "https://image.tmdb.org/t/p/w1280/fIbr7oWorx5rOzdjOiIFtfFUXzp.jpg",
+      "genres": [
+        "Comédie dramatique",
+        "Émotion",
+        "Comédie française"
+      ],
+      "trailerYoutubeKey": "Xh84DYG8N2g",
+      "dureeMin": 103,
+      "noteMalo": "trop_bien",
+      "duree": "1h43",
+      "titre": "En fanfare",
+      "statut": "vu",
+      "noteMomo": "trop_bien",
+      "realisateur": "Emmanuel Courcol",
+      "da": {
+        "doudou": 5,
+        "humour": 4,
+        "emotion": 5,
+        "rythme": 4
+      },
+      "scores": {
+        "matchTotal": 99,
+        "matchMalo": 98,
+        "matchMomo": 99
+      }
+    },
+    {
+      "id": "en-place",
+      "palette": "from-sky-200 via-amber-100 to-stone-100",
+      "tmdbVote": 6.5,
+      "trailerYoutubeKey": "pfnDDf3Aeqk",
+      "type": "Série",
+      "synopsis": "Stéphane Blé, éducateur de banlieue idéaliste, se retrouve propulsé par accident au second tour de l'élection présidentielle avec une équipe de campagne improvisée.",
+      "casting": [
+        "Jean-Pascal Zadi",
+        "Vimala Pons"
+      ],
+      "ambiance": "Comédie rythmée",
+      "warnings": [],
+      "annee": 2023,
+      "statut": "pas_vu",
+      "realisateur": "Jean-Pascal Zadi & François Uzan",
+      "dureeMin": 32,
+      "commentaire": "",
+      "plateformes": [
+        "Netflix"
+      ],
+      "duree": "2 saisons",
+      "noteMalo": null,
+      "titre": "En Place",
+      "da": {
+        "humour": 5,
+        "doudou": 4,
+        "emotion": 3,
+        "rythme": 5
+      },
+      "posterUrl": "https://image.tmdb.org/t/p/w500/1EJ6wlpyEd7aW4tC8CwODNYGFq5.jpg",
+      "noteMomo": null,
+      "backdropUrl": "https://image.tmdb.org/t/p/w1280/6GbJJavIcC95rLoUul99JJKr3RT.jpg",
+      "genres": [
+        "Comédie",
+        "Série française"
+      ],
+      "scores": {
+        "matchTotal": 96,
+        "matchMalo": 99,
+        "matchMomo": 92
+      }
+    },
+    {
+      "id": "family-business",
+      "casting": [
+        "Ernie Hudson",
+        "Arrington Foster",
+        "Darrin Henson",
+        "Sean Ringgold",
+        "Valarie Pettiford"
+      ],
+      "statut": "vu",
+      "posterUrl": "https://image.tmdb.org/t/p/w500/A1WwpjcFynFe52KyD4sUb29KUrZ.jpg",
+      "backdropUrl": "https://image.tmdb.org/t/p/w1280/hmgSh9d95bDujDSdLEtSqWqlQgl.jpg",
+      "palette": "from-emerald-200 via-amber-100 to-stone-100",
+      "titre": "Family Business",
+      "plateformes": [
+        "Netflix"
+      ],
+      "commentaire": "Référence absolue côté comédie déjantée qui avance non-stop.",
+      "synopsis": "Apprenant que le cannabis va être légalisé, Joseph convainc sa famille de transformer leur boucherie casher parisienne en premier coffee-shop de France.",
+      "duree": "3 saisons",
+      "tmdbVote": 8.5,
+      "warnings": [],
+      "ambiance": "Comédie rythmée",
+      "realisateur": "Igor Gotesman",
+      "genres": [
+        "Comédie",
+        "Série française"
+      ],
+      "noteMomo": "bien",
+      "dureeMin": 30,
+      "type": "Série",
+      "annee": 2019,
+      "da": {
+        "emotion": 3,
+        "humour": 5,
+        "doudou": 4,
+        "rythme": 5
+      },
+      "trailerYoutubeKey": null,
+      "noteMalo": "trop_bien",
+      "scores": {
+        "matchTotal": 96,
+        "matchMalo": 99,
+        "matchMomo": 92
+      }
+    },
+    {
+      "id": "intouchables",
+      "backdropUrl": "https://image.tmdb.org/t/p/w1280/q6OGlZ1KMEb14AC8KbPCxyNOal6.jpg",
+      "noteMalo": null,
+      "posterUrl": "https://image.tmdb.org/t/p/w500/usYMMeRiLZ2I5363w1XG25nXqvU.jpg",
+      "trailerYoutubeKey": "cXu2MhWYUuE",
+      "statut": "pas_vu",
+      "titre": "Intouchables",
+      "dureeMin": 112,
+      "noteMomo": null,
+      "duree": "1h52",
+      "plateformes": [
+        "Netflix",
+        "Prime Video"
+      ],
+      "commentaire": "",
+      "type": "Film",
+      "warnings": [],
+      "genres": [
+        "Comédie dramatique",
+        "Émotion",
+        "Comédie française"
+      ],
+      "ambiance": "Doudou facile à suivre",
+      "synopsis": "À la suite d'un accident de parapente, Philippe, riche aristocrate tétraplégique, engage Driss, un jeune de banlieue qui sort de prison, comme aide à domicile.",
+      "realisateur": "Éric Toledano & Olivier Nakache",
+      "tmdbVote": 8.3,
+      "annee": 2011,
+      "da": {
+        "emotion": 5,
+        "doudou": 5,
+        "humour": 5,
+        "rythme": 5
+      },
+      "casting": [
+        "François Cluzet",
+        "Omar Sy",
+        "Anne Le Ny",
+        "Audrey Fleurot",
+        "Joséphine de Meaux"
+      ],
+      "palette": "from-amber-200 via-orange-100 to-stone-100",
+      "scores": {
+        "matchTotal": 99,
+        "matchMalo": 99,
+        "matchMomo": 99
+      }
+    },
+    {
+      "id": "juste-une-illusion",
+      "titre": "Juste une illusion",
+      "posterUrl": "https://image.tmdb.org/t/p/w500/dx2TBCvWuTNsCMkVGMpoymlih2x.jpg",
+      "trailerYoutubeKey": "3NcTEeCZrY0",
+      "backdropUrl": "https://image.tmdb.org/t/p/w1280/l1fhfzNclQcp4oBz550KMY0CTre.jpg",
+      "plateformes": [
+        "Canal+"
+      ],
+      "commentaire": "Momo a adoré le côté familial et intime ; Malo a trouvé ça un peu lent.",
+      "tmdbVote": 7.2,
+      "synopsis": "En 1985 en banlieue parisienne, le jeune Vincent grandit entre ses parents qui se disputent et un grand frère distant, découvrant les premiers émois.",
+      "genres": [
+        "Comédie dramatique",
+        "Émotion",
+        "Comédie française"
+      ],
+      "ambiance": "Émotion & Famille",
+      "duree": "1h55",
+      "warnings": [
+        "lent"
+      ],
+      "realisateur": "Éric Toledano & Olivier Nakache",
+      "palette": "from-rose-200 via-amber-100 to-stone-100",
+      "noteMomo": "trop_bien",
+      "type": "Film",
+      "da": {
+        "humour": 3,
+        "doudou": 4,
+        "emotion": 5,
+        "rythme": 3
+      },
+      "casting": [
+        "Louis Garrel",
+        "Camille Cottin",
+        "Simon Boublil",
+        "Alexis Rosenstiehl",
+        "Pierre Lottin"
+      ],
+      "dureeMin": 115,
+      "annee": 2026,
+      "statut": "vu",
+      "noteMalo": "bien",
+      "scores": {
+        "matchTotal": 98,
+        "matchMalo": 97,
+        "matchMomo": 99
+      }
+    },
+    {
+      "id": "la-fine-fleur",
+      "posterUrl": "https://image.tmdb.org/t/p/w500/q1t2rzWx3CzlXcsXMZRo6VK3Q2E.jpg",
+      "tmdbVote": 6.6,
+      "palette": "from-rose-200 via-emerald-100 to-stone-100",
+      "synopsis": "Ève, célèbre créatrice de roses au bord de la faillite, engage trois employés en insertion qui n'y connaissent rien pour sauver son entreprise.",
+      "ambiance": "Doudou facile à suivre",
+      "warnings": [],
+      "casting": [
+        "Catherine Frot",
+        "Melan Omerta",
+        "Fatsah Bouyahmed",
+        "Olivia Côte",
+        "Marie Petiot"
+      ],
+      "realisateur": "Pierre Pinaud",
+      "statut": "pas_vu",
+      "annee": 2020,
+      "type": "Film",
+      "titre": "La Fine Fleur",
+      "commentaire": "",
+      "plateformes": [
+        "Netflix"
+      ],
+      "dureeMin": 95,
+      "trailerYoutubeKey": "neey9Yebb2k",
+      "noteMalo": null,
+      "genres": [
+        "Comédie",
+        "Émotion",
+        "Comédie française"
+      ],
+      "noteMomo": null,
+      "duree": "1h35",
+      "da": {
+        "rythme": 4,
+        "emotion": 4,
+        "doudou": 5,
+        "humour": 4
+      },
+      "backdropUrl": "https://image.tmdb.org/t/p/w1280/qykwO2eb5lpbPyv5oQPkc932lN.jpg",
+      "scores": {
+        "matchTotal": 98,
+        "matchMalo": 99,
+        "matchMomo": 97
+      }
+    },
+    {
+      "id": "le-sens-de-la-fete",
+      "trailerYoutubeKey": "hA1SLeFEUZY",
+      "duree": "1h57",
+      "da": {
+        "humour": 5,
+        "doudou": 4,
+        "emotion": 2,
+        "rythme": 5
+      },
+      "palette": "from-amber-200 via-yellow-100 to-stone-100",
+      "ambiance": "Comédie rythmée",
+      "statut": "vu",
+      "posterUrl": "https://image.tmdb.org/t/p/w500/6XVnhuZIZHWytsiu0GBK9nfzX9F.jpg",
+      "warnings": [],
+      "type": "Film",
+      "casting": [
+        "Jean-Pierre Bacri",
+        "Gilles Lellouche",
+        "Jean-Paul Rouve",
+        "Vincent Macaigne",
+        "Alban Ivanov"
+      ],
+      "titre": "Le Sens de la fête",
+      "tmdbVote": 7,
+      "realisateur": "Éric Toledano & Olivier Nakache",
+      "synopsis": "Max, traiteur expérimenté, organise un mariage somptueux dans un château du XVIIe siècle alors que son équipe accumule les bourdes.",
+      "annee": 2017,
+      "noteMomo": "neutre",
+      "plateformes": [
+        "Netflix",
+        "Prime Video"
+      ],
+      "commentaire": "Malo a adoré, Momo un peu moins (trop axé sur la mécanique de gags).",
+      "backdropUrl": "https://image.tmdb.org/t/p/w1280/10ECHyeW7vZMjCLSRLak9K5fVdB.jpg",
+      "noteMalo": "trop_bien",
+      "genres": [
+        "Comédie",
+        "Comédie française"
+      ],
+      "dureeMin": 117,
+      "scores": {
+        "matchTotal": 94,
+        "matchMalo": 99,
+        "matchMomo": 88
+      }
+    },
+    {
+      "id": "les-crevettes-pailletees",
+      "palette": "from-amber-200 via-sky-100 to-stone-100",
+      "plateformes": [
+        "Prime Video",
+        "Disney+",
+        "Sooner"
+      ],
+      "commentaire": "",
+      "dureeMin": 100,
+      "type": "Film",
+      "casting": [
+        "Nicolas Gob",
+        "Alban Lenoir",
+        "Geoffrey Couët",
+        "Michaël Abiteboul",
+        "David Baïot"
+      ],
+      "noteMalo": null,
+      "da": {
+        "humour": 5,
+        "doudou": 5,
+        "rythme": 4,
+        "emotion": 5
+      },
+      "duree": "1h40",
+      "titre": "Les Crevettes pailletées",
+      "backdropUrl": "https://image.tmdb.org/t/p/w1280/yOguxIfv8a7M50Psbjc5HcYSMYk.jpg",
+      "noteMomo": null,
+      "trailerYoutubeKey": "VfFeY3MWAiA",
+      "genres": [
+        "Comédie",
+        "Émotion",
+        "Comédie française"
+      ],
+      "tmdbVote": 6.6,
+      "synopsis": "Matthias, vice-champion du monde de natation, doit entraîner une équipe amateur de water-polo gay jusqu'aux Gay Games en Croatie. Road-trip solaire, fous rires et reconstruction père-fille.",
+      "annee": 2019,
+      "posterUrl": "https://image.tmdb.org/t/p/w500/5bLZL1D5bLgwzvTaTATqapvFWfT.jpg",
+      "ambiance": "Soleil & Bande de potes",
+      "warnings": [],
+      "realisateur": "Cédric Le Gallo & Maxime Govare",
+      "statut": "pas_vu",
+      "scores": {
+        "matchTotal": 99,
+        "matchMalo": 99,
+        "matchMomo": 99
+      }
+    },
+    {
+      "id": "les-petits-mouchoirs",
+      "noteMalo": "trop_bien",
+      "dureeMin": 154,
+      "noteMomo": "trop_bien",
+      "annee": 2010,
+      "da": {
+        "rythme": 4,
+        "emotion": 5,
+        "doudou": 5,
+        "humour": 4
+      },
+      "posterUrl": "https://image.tmdb.org/t/p/w500/qoHIdk4jZTwNjRz23ql3TO8yH9b.jpg",
+      "statut": "vu",
+      "type": "Film",
+      "realisateur": "Guillaume Canet",
+      "ambiance": "Soleil & Bande de potes",
+      "warnings": [],
+      "tmdbVote": 7.1,
+      "titre": "Les Petits Mouchoirs",
+      "synopsis": "Chaque été, Max invite sa bande d'amis parisiens dans sa maison au Cap Ferret. Cette année, un événement bouleverse leurs vacances et fait éclater les non-dits.",
+      "plateformes": [
+        "Netflix",
+        "Prime Video",
+        "Canal+"
+      ],
+      "commentaire": "Validé à 100 % par tous les deux : solaire, bande soudée et vraie émotion.",
+      "trailerYoutubeKey": "mxKMVFBPUQo",
+      "genres": [
+        "Comédie dramatique",
+        "Émotion",
+        "Comédie française"
+      ],
+      "backdropUrl": "https://image.tmdb.org/t/p/w1280/aDKuDfEAYa2VENKd155D4ZoAl7c.jpg",
+      "palette": "from-amber-200 via-orange-100 to-stone-100",
+      "duree": "2h34",
+      "casting": [
+        "François Cluzet",
+        "Marion Cotillard",
+        "Benoît Magimel",
+        "Gilles Lellouche",
+        "Jean Dujardin"
+      ],
+      "scores": {
+        "matchTotal": 99,
+        "matchMalo": 99,
+        "matchMomo": 99
+      }
+    },
+    {
+      "id": "mascarade",
+      "plateformes": [
+        "Netflix",
+        "Canal+"
+      ],
+      "commentaire": "Flop total : trop lent, pas assez d’action, sensation de vidéo YouTube.",
+      "palette": "from-rose-200 via-stone-200 to-stone-100",
+      "duree": "2h22",
+      "casting": [
+        "Pierre Niney",
+        "Isabelle Adjani",
+        "François Cluzet",
+        "Marine Vacth",
+        "Emmanuelle Devos"
+      ],
+      "da": {
+        "emotion": 1,
+        "doudou": 1,
+        "humour": 1,
+        "rythme": 1
+      },
+      "tmdbVote": 6.8,
+      "synopsis": "Sur la Côte d'Azur, un jeune gigolo et une arnaqueuse montent un plan machiavélique autour d'une ancienne gloire du cinéma.",
+      "backdropUrl": "https://image.tmdb.org/t/p/w1280/3K1KUm2Q6tZm7VQopHWnx4EdL41.jpg",
+      "titre": "Mascarade",
+      "type": "Film",
+      "ambiance": "Suspense & Évasion",
+      "genres": [
+        "Drame",
+        "Thriller"
+      ],
+      "warnings": [
+        "lent",
+        "drame_conjugal"
+      ],
+      "annee": 2022,
+      "noteMomo": "nul",
+      "realisateur": "Nicolas Bedos",
+      "posterUrl": "https://image.tmdb.org/t/p/w500/eZx7SUnQetww3ePIlvTUDYuZMo9.jpg",
+      "statut": "vu",
+      "trailerYoutubeKey": "z3wSPAeO1wM",
+      "dureeMin": 142,
+      "noteMalo": "nul",
+      "scores": {
+        "matchTotal": 30,
+        "matchMalo": 31,
+        "matchMomo": 29
+      }
+    },
+    {
+      "id": "mon-inconnue",
+      "realisateur": "Hugo Gélin",
+      "annee": 2019,
+      "noteMalo": null,
+      "dureeMin": 117,
+      "posterUrl": "https://image.tmdb.org/t/p/w500/6SltsxgH5feW5cJTxjmJupEGgme.jpg",
+      "noteMomo": null,
+      "statut": "pas_vu",
+      "ambiance": "Émotion & Famille",
+      "duree": "1h57",
+      "warnings": [],
+      "tmdbVote": 7,
+      "backdropUrl": "https://image.tmdb.org/t/p/w1280/oxcaIxASeu57f6VSn8awiXz6yZS.jpg",
+      "synopsis": "Raphaël se réveille dans un monde parallèle où il n'a jamais rencontré Olivia, la femme de sa vie, devenue une pianiste célèbre. Il va devoir la reconquérir.",
+      "plateformes": [
+        "Netflix",
+        "Prime Video"
+      ],
+      "commentaire": "",
+      "palette": "from-orange-200 via-amber-100 to-stone-100",
+      "da": {
+        "emotion": 5,
+        "rythme": 4,
+        "doudou": 5,
+        "humour": 4
+      },
+      "casting": [
+        "François Civil",
+        "Joséphine Japy",
+        "Benjamin Lavernhe",
+        "Camille Lellouche",
+        "Amaury de Crayencour"
+      ],
+      "titre": "Mon inconnue",
+      "genres": [
+        "Comédie",
+        "Romance",
+        "Émotion",
+        "Comédie française"
+      ],
+      "trailerYoutubeKey": "cPmres2xeT0",
+      "type": "Film",
+      "scores": {
+        "matchTotal": 99,
+        "matchMalo": 99,
+        "matchMomo": 98
+      }
+    },
+    {
+      "id": "nous-finirons-ensemble",
+      "duree": "2h15",
+      "palette": "from-orange-200 via-amber-100 to-stone-100",
+      "da": {
+        "emotion": 5,
+        "humour": 4,
+        "doudou": 5,
+        "rythme": 4
+      },
+      "casting": [
+        "François Cluzet",
+        "Marion Cotillard",
+        "Gilles Lellouche",
+        "Laurent Lafitte",
+        "Benoît Magimel"
+      ],
+      "noteMomo": "trop_bien",
+      "trailerYoutubeKey": "RjfF0V5blEE",
+      "posterUrl": "https://image.tmdb.org/t/p/w500/fzUvcARz82u9ZL1MIQPJXhSwBhB.jpg",
+      "realisateur": "Guillaume Canet",
+      "statut": "vu",
+      "dureeMin": 135,
+      "noteMalo": "trop_bien",
+      "titre": "Nous finirons ensemble",
+      "plateformes": [
+        "Netflix",
+        "Prime Video",
+        "Canal+"
+      ],
+      "commentaire": "Le modèle absolu du film solaire et réconfortant à deux.",
+      "annee": 2019,
+      "tmdbVote": 6.7,
+      "type": "Film",
+      "synopsis": "Sept ans après, la bande débarque par surprise au Cap Ferret pour fêter l'anniversaire de Max. Retrouvailles intenses, rires et émotions à fleur de peau.",
+      "genres": [
+        "Comédie dramatique",
+        "Émotion",
+        "Comédie française"
+      ],
+      "ambiance": "Soleil & Bande de potes",
+      "backdropUrl": "https://image.tmdb.org/t/p/w1280/uPSiOPaMtOG14ChOx9kU5U8G2JA.jpg",
+      "warnings": [],
+      "scores": {
+        "matchTotal": 99,
+        "matchMalo": 99,
+        "matchMomo": 99
+      }
+    },
+    {
+      "id": "severance",
+      "dureeMin": 50,
+      "trailerYoutubeKey": "yHNethmztZc",
+      "genres": [
+        "Science-Fiction",
+        "Thriller"
+      ],
+      "casting": [
+        "Adam Scott",
+        "Britt Lower",
+        "Tramell Tillman",
+        "Zach Cherry",
+        "Patricia Arquette"
+      ],
+      "noteMalo": null,
+      "palette": "from-sky-200 via-stone-200 to-stone-100",
+      "annee": 2022,
+      "realisateur": "Dan Erickson & Ben Stiller",
+      "posterUrl": "https://image.tmdb.org/t/p/w500/xmjW474DJ27bqTYNvS4MvraJgiQ.jpg",
+      "noteMomo": null,
+      "synopsis": "Les employés d'une mystérieuse entreprise subissent une opération séparant chirurgicalement leurs souvenirs professionnels de leur vie personnelle.",
+      "titre": "Severance",
+      "tmdbVote": 8.4,
+      "warnings": [
+        "complexe"
+      ],
+      "plateformes": [
+        "Apple TV+",
+        "Canal+"
+      ],
+      "commentaire": "",
+      "type": "Série",
+      "da": {
+        "emotion": 4,
+        "doudou": 2,
+        "humour": 3,
+        "rythme": 4
+      },
+      "ambiance": "Suspense & Évasion",
+      "statut": "pas_vu",
+      "backdropUrl": "https://image.tmdb.org/t/p/w1280/ixgFmf1X59PUZam2qbAfskx2gQr.jpg",
+      "duree": "2 saisons",
+      "scores": {
+        "matchTotal": 41,
+        "matchMalo": 41,
+        "matchMomo": 40
+      }
+    },
+    {
+      "id": "ted-lasso",
+      "type": "Série",
+      "tmdbVote": 8.4,
+      "synopsis": "Un coach de football américain d'un optimisme contagieux est recruté pour entraîner un club de Premier League anglaise sans rien connaître au foot.",
+      "ambiance": "Doudou facile à suivre",
+      "warnings": [],
+      "statut": "pas_vu",
+      "realisateur": "Jason Sudeikis & Bill Lawrence",
+      "annee": 2020,
+      "posterUrl": "https://image.tmdb.org/t/p/w500/uRHsiw1wLxPHFXkkv4Ix1s0O6f4.jpg",
+      "palette": "from-sky-200 via-emerald-100 to-stone-100",
+      "titre": "Ted Lasso",
+      "trailerYoutubeKey": "L84URww_JQw",
+      "noteMomo": null,
+      "casting": [
+        "Jason Sudeikis",
+        "Hannah Waddingham",
+        "Jeremy Swift",
+        "Brett Goldstein",
+        "Brendan Hunt"
+      ],
+      "plateformes": [
+        "Apple TV+",
+        "Canal+"
+      ],
+      "commentaire": "",
+      "da": {
+        "humour": 5,
+        "doudou": 5,
+        "emotion": 5,
+        "rythme": 4
+      },
+      "backdropUrl": "https://image.tmdb.org/t/p/w1280/nE94ejEbzNCU48bW1oju0dqBONz.jpg",
+      "genres": [
+        "Comédie",
+        "Émotion",
+        "Série US/UK"
+      ],
+      "dureeMin": 35,
+      "duree": "3 saisons",
+      "noteMalo": null,
+      "scores": {
+        "matchTotal": 99,
+        "matchMalo": 99,
+        "matchMomo": 99
+      }
+    },
+    {
+      "id": "tellement-proches",
+      "trailerYoutubeKey": "cMOqwjo5_-U",
+      "duree": "1h42",
+      "da": {
+        "doudou": 4,
+        "humour": 4,
+        "rythme": 4,
+        "emotion": 4
+      },
+      "statut": "vu",
+      "ambiance": "Émotion & Famille",
+      "palette": "from-orange-200 via-stone-100 to-stone-100",
+      "warnings": [],
+      "posterUrl": "https://image.tmdb.org/t/p/w500/2mR6ItN0WEGnpPmM3xFcgHkTypQ.jpg",
+      "tmdbVote": 6.5,
+      "casting": [
+        "Vincent Elbaz",
+        "Isabelle Carré",
+        "François-Xavier Demaison",
+        "Audrey Dana",
+        "Omar Sy"
+      ],
+      "type": "Film",
+      "titre": "Tellement proches",
+      "realisateur": "Éric Toledano & Olivier Nakache",
+      "synopsis": "Alain pensait avoir épousé Nathalie, mais il a aussi épousé toute sa belle-famille envahissante, névrosée mais terriblement attachante.",
+      "annee": 2009,
+      "noteMomo": "bien",
+      "plateformes": [
+        "Prime Video"
+      ],
+      "commentaire": "La patte Toledano & Nakache sur la famille.",
+      "backdropUrl": "https://image.tmdb.org/t/p/w1280/e2gRKXM0HybuuMKKFjAtJ6eIw40.jpg",
+      "noteMalo": "trop_bien",
+      "genres": [
+        "Comédie",
+        "Émotion",
+        "Comédie française"
+      ],
+      "dureeMin": 102,
+      "scores": {
+        "matchTotal": 97,
+        "matchMalo": 99,
+        "matchMomo": 95
+      }
+    },
+    {
+      "id": "the-bear",
+      "da": {
+        "humour": 3,
+        "doudou": 3,
+        "rythme": 5,
+        "emotion": 5
+      },
+      "statut": "pas_vu",
+      "realisateur": "Christopher Storer",
+      "annee": 2022,
+      "synopsis": "Un jeune chef étoilé revient à Chicago reprendre la sandwicherie familiale après le décès de son frère. Rythme électrique et liens humains bouleversants.",
+      "tmdbVote": 8.1,
+      "trailerYoutubeKey": null,
+      "warnings": [],
+      "ambiance": "Émotion & Famille",
+      "type": "Série",
+      "casting": [
+        "Jeremy Allen White",
+        "Ebon Moss-Bachrach",
+        "Ayo Edebiri",
+        "Lionel Boyce",
+        "Abby Elliott"
+      ],
+      "palette": "from-amber-200 via-stone-200 to-stone-100",
+      "duree": "3 saisons",
+      "backdropUrl": "https://image.tmdb.org/t/p/w1280/aJtG4txtmiRHwAAqENQHZvBs6kY.jpg",
+      "genres": [
+        "Comédie dramatique",
+        "Émotion"
+      ],
+      "noteMomo": null,
+      "posterUrl": "https://image.tmdb.org/t/p/w500/iaJfffjCqXATU5msr4PAgOWLMl4.jpg",
+      "dureeMin": 32,
+      "titre": "The Bear",
+      "plateformes": [
+        "Disney+"
+      ],
+      "commentaire": "",
+      "noteMalo": null,
+      "scores": {
+        "matchTotal": 99,
+        "matchMalo": 99,
+        "matchMomo": 99
+      }
+    },
+    {
+      "id": "tout-va-bien",
+      "titre": "Tout va bien",
+      "backdropUrl": "https://image.tmdb.org/t/p/w1280/tMVdscYSejfKGoHXs9ABcLpfXxr.jpg",
+      "statut": "pas_vu",
+      "warnings": [],
+      "plateformes": [
+        "Disney+"
+      ],
+      "commentaire": "",
+      "ambiance": "Émotion & Famille",
+      "synopsis": "Écrite par une scénariste de Dix pour cent : une famille parisienne attachante et névrosée fait front face à la maladie grave d'un enfant et à ses propres crises.",
+      "tmdbVote": 8.4,
+      "duree": "1 saison",
+      "realisateur": "Camille de Castelnau",
+      "noteMomo": null,
+      "posterUrl": "https://image.tmdb.org/t/p/w500/3I2yvziANqEoiNLQGnlO38Gofbj.jpg",
+      "genres": [
+        "Comédie dramatique",
+        "Émotion",
+        "Série française"
+      ],
+      "type": "Série",
+      "trailerYoutubeKey": null,
+      "noteMalo": null,
+      "casting": [
+        "姚晨",
+        "倪大红",
+        "郭京飞",
+        "Li Nian",
+        "Gao Xin"
+      ],
+      "annee": 2023,
+      "dureeMin": 48,
+      "palette": "from-orange-200 via-stone-100 to-stone-100",
+      "da": {
+        "emotion": 5,
+        "doudou": 4,
+        "humour": 4,
+        "rythme": 4
+      },
+      "scores": {
+        "matchTotal": 99,
+        "matchMalo": 99,
+        "matchMomo": 99
+      }
+    },
+    {
+      "id": "un-ptit-truc-en-plus",
+      "noteMalo": "trop_bien",
+      "titre": "Un p'tit truc en plus",
+      "dureeMin": 99,
+      "commentaire": "Champion de la bonne humeur et ultra-attachant.",
+      "plateformes": [
+        "Canal+"
+      ],
+      "statut": "vu",
+      "noteMomo": "trop_bien",
+      "casting": [
+        "Artus",
+        "Clovis Cornillac",
+        "Alice Belaïdi",
+        "Marc Riso",
+        "Céline Groussard"
+      ],
+      "backdropUrl": "https://image.tmdb.org/t/p/w1280/rTNMyZ5JcrfKnPamaYOo9wzq3m5.jpg",
+      "posterUrl": "https://image.tmdb.org/t/p/w500/uIlJ1wOlEt5K3NowJQDG4qscQAC.jpg",
+      "palette": "from-yellow-200 via-orange-100 to-stone-100",
+      "duree": "1h39",
+      "warnings": [],
+      "ambiance": "Doudou facile à suivre",
+      "genres": [
+        "Comédie",
+        "Émotion",
+        "Comédie française"
+      ],
+      "synopsis": "Pour échapper à la police après un casse raté, un père et son fils en cavale se réfugient dans une colonie de vacances pour jeunes en situation de handicap.",
+      "type": "Film",
+      "tmdbVote": 7.1,
+      "trailerYoutubeKey": "5hIJBQ3YD5g",
+      "annee": 2024,
+      "da": {
+        "emotion": 5,
+        "humour": 5,
+        "doudou": 5,
+        "rythme": 4
+      },
+      "realisateur": "Artus",
+      "scores": {
+        "matchTotal": 99,
+        "matchMalo": 99,
+        "matchMomo": 99
+      }
+    }
+  ]
+}
