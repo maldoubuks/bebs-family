@@ -586,6 +586,15 @@ const INITIAL_CATALOG = [
   }
 ];
 
+function mergeWithInitialCatalog(items) {
+  const savedItems = Array.isArray(items) ? items : [];
+  const savedIds = new Set(savedItems.map((item) => item.id));
+  return [
+    ...savedItems,
+    ...INITIAL_CATALOG.filter((item) => !savedIds.has(item.id))
+  ];
+}
+
 // ============================================================================
 // 4. MOTEUR D'ANALYSE ADN EN TEMPS RÉEL (CALIBRÉ MALO & MOMO)
 // ============================================================================
@@ -851,6 +860,48 @@ function CardPosterVisual({ item, heightClass = 'h-48' }) {
   );
 }
 
+function CinemaRail({ title, items, onSelect, dark = false }) {
+  if (items.length === 0) return null;
+
+  return (
+    <section className="space-y-3">
+      <h2 className={`text-lg font-black sm:text-xl ${dark ? 'text-white' : 'text-[#2B2620]'}`}>
+        {title}
+      </h2>
+      <div
+        className="no-scrollbar -mx-4 flex gap-3 overflow-x-auto px-4 pb-2 sm:mx-0 sm:gap-4 sm:px-0"
+        style={{ scrollbarWidth: 'none' }}
+      >
+        {items.map((item) => (
+          <article key={item.id} className="w-36 shrink-0 sm:w-40">
+            <button
+              type="button"
+              onClick={() => onSelect(item)}
+              className="group block w-full overflow-hidden rounded-xl text-left shadow-lg transition duration-200 hover:-translate-y-1 hover:shadow-2xl focus:outline-none focus:ring-2 focus:ring-[#C85A32]"
+              aria-label={`Ouvrir la fiche de ${item.titre}`}
+            >
+              <CardPosterVisual item={item} heightClass="h-52 sm:h-60" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onSelect(item)}
+              className={`mt-2 line-clamp-1 text-left text-sm font-bold hover:text-[#E06A48] ${
+                dark ? 'text-white' : 'text-[#2B2620]'
+              }`}
+            >
+              {item.titre}
+            </button>
+            <p className={`mt-0.5 text-[11px] ${dark ? 'text-white/55' : 'text-[#7A7167]'}`}>
+              {item.type} {item.annee ? `• ${item.annee}` : ''}
+              {item.statut === 'vu' ? ' • Déjà vu' : ''}
+            </p>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 // ============================================================================
 // 6. APPLICATION PRINCIPALE : BEBS FAMILY (bebs-cine-family.vercel.app)
 // ============================================================================
@@ -861,6 +912,7 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [offlineMode, setOfflineMode] = useState(false);
   const autoHydratedRef = useRef(false);
+  const catalogSeedAttemptedRef = useRef(false);
 
   // Clé API TMDB officielle pré-configurée
   const [tmdbApiKey, setTmdbApiKey] = useState(() => {
@@ -897,7 +949,7 @@ export default function App() {
   const [showFiltersDrawer, setShowFiltersDrawer] = useState(false);
 
   // Navigation 4 onglets principaux
-  const [activeTab, setActiveTab] = useState('quiz'); // 'quiz' | 'catalogue' | 'calibrate' | 'dna_deploy'
+  const [activeTab, setActiveTab] = useState('home'); // 'home' | 'quiz' | 'catalogue' | 'calibrate' | 'dna_deploy'
 
   // Onglet 1 : Quiz du Soir (Assistant 8 Étapes -> Top 5 API TMDB)
   const [quizStep, setQuizStep] = useState(0);
@@ -918,7 +970,7 @@ export default function App() {
 
   // Onglet 2 : Explorer & Catalogue
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState('pas_vu'); // 'ALL' | 'pas_vu' | 'vu' | 'coups_de_coeur'
+  const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL' | 'pas_vu' | 'vu' | 'coups_de_coeur'
   const [sortBy, setSortBy] = useState('unseen'); // 'match' | 'unseen' | 'popularity'
   const [tmdbSearchResults, setTmdbSearchResults] = useState([]);
   const [isSearchingTmdb, setIsSearchingTmdb] = useState(false);
@@ -983,9 +1035,9 @@ export default function App() {
         setOfflineMode(true);
         try {
           const cached = localStorage.getItem('bebs_family_catalog_backup');
-          setCatalog(cached ? JSON.parse(cached) : INITIAL_CATALOG);
+          setCatalog(mergeWithInitialCatalog(cached ? JSON.parse(cached) : INITIAL_CATALOG));
         } catch {
-          setCatalog(INITIAL_CATALOG);
+          setCatalog(mergeWithInitialCatalog(INITIAL_CATALOG));
         }
         setLoading(false);
       }
@@ -1000,6 +1052,7 @@ export default function App() {
   // --------------------------------------------------------------------------
   useEffect(() => {
     if (!user) return;
+    catalogSeedAttemptedRef.current = false;
     const colRef = collection(db, 'artifacts', appId, 'public', 'data', 'bebs-family');
     const prefsDocRef = doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family-prefs', 'shared');
 
@@ -1049,8 +1102,22 @@ export default function App() {
           }
         } else {
           const rows = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-          setCatalog(rows);
+          const storedIds = new Set(rows.map((item) => item.id));
+          const missingSeedItems = INITIAL_CATALOG.filter((item) => !storedIds.has(item.id));
+          setCatalog(mergeWithInitialCatalog(rows));
           setLoading(false);
+
+          if (missingSeedItems.length > 0 && !catalogSeedAttemptedRef.current) {
+            catalogSeedAttemptedRef.current = true;
+            Promise.all(
+              missingSeedItems.map((item) =>
+                setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family', item.id), item)
+              )
+            ).catch((err) => {
+              console.error('Unable to complete the shared starter catalogue:', err);
+              notify('Quelques titres de départ n’ont pas pu être ajoutés au catalogue partagé.');
+            });
+          }
         }
       },
       (err) => {
@@ -1058,9 +1125,9 @@ export default function App() {
         setOfflineMode(true);
         try {
           const cached = localStorage.getItem('bebs_family_catalog_backup');
-          setCatalog(cached ? JSON.parse(cached) : INITIAL_CATALOG);
+          setCatalog(mergeWithInitialCatalog(cached ? JSON.parse(cached) : INITIAL_CATALOG));
         } catch {
-          setCatalog(INITIAL_CATALOG);
+          setCatalog(mergeWithInitialCatalog(INITIAL_CATALOG));
         }
         setLoading(false);
       }
@@ -1659,6 +1726,30 @@ export default function App() {
       });
   }, [enrichedCatalog, onlyMyPlatforms, myPlatforms, excludedTags, statusFilter, searchQuery, sortBy]);
 
+  const homepageRails = useMemo(() => {
+    const unseen = enrichedCatalog.filter((item) => item.statut !== 'vu');
+    const sortedByMatch = (items) => [...items].sort(
+      (a, b) => b.scores.matchTotal - a.scores.matchTotal
+    );
+    const genreMatch = (keywords) =>
+      unseen.filter((item) =>
+        (item.genres || []).some((genre) =>
+          keywords.some((keyword) => genre.toLowerCase().includes(keyword))
+        )
+      );
+
+    return [
+      { title: 'À découvrir', items: sortedByMatch(unseen) },
+      { title: 'Comédies', items: sortedByMatch(genreMatch(['comédie', 'comedy'])) },
+      { title: 'Histoires et émotions', items: sortedByMatch(genreMatch(['drame', 'romance', 'émotion'])) },
+      { title: 'Suspense et enquêtes', items: sortedByMatch(genreMatch(['thriller', 'crime', 'mystère', 'action'])) },
+      { title: 'Aventure et imaginaire', items: sortedByMatch(genreMatch(['aventure', 'science-fiction', 'fantastique', 'animation'])) },
+      { title: 'Déjà vus', items: sortedByMatch(enrichedCatalog.filter((item) => item.statut === 'vu')) }
+    ].filter((section) => section.items.length > 0);
+  }, [enrichedCatalog]);
+
+  const featuredItem = homepageRails[0]?.items[0] || enrichedCatalog[0] || null;
+
   const swipeQueue = useMemo(() => {
     return enrichedCatalog.filter((item) => {
       if (voterMode === 'both' && item.statut === 'vu' && item.noteMalo && item.noteMomo) return false;
@@ -1967,6 +2058,8 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
     }
   };
 
+  const isCinemaHome = activeTab === 'home';
+
   // ============================================================================
   // 7. ÉCRAN DE CHARGEMENT DOUX
   // ============================================================================
@@ -1987,7 +2080,11 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
   // 8. RENDU PRINCIPAL (DESIGN COCON CINÉFAMILLE : BEBS FAMILY)
   // ============================================================================
   return (
-    <div className="min-h-screen bg-[#FAF6F0] text-[#2B2620] selection:bg-[#C85A32]/20">
+    <div
+      className={`min-h-screen selection:bg-[#C85A32]/30 ${
+        isCinemaHome ? 'bg-[#101010] text-white' : 'bg-[#FAF6F0] text-[#2B2620]'
+      }`}
+    >
       {/* TOAST NOTIFICATION */}
       {toast && (
         <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-2xl border border-[#E8DFD3] bg-[#2B2620] px-4 py-3 text-xs font-bold text-white shadow-2xl sm:text-sm">
@@ -1999,19 +2096,29 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
       {/* ====================================================================== */}
       {/* HEADER BEBS FAMILY + BARRES DE FILTRES GLOBAUX                         */}
       {/* ====================================================================== */}
-      <header className="sticky top-0 z-30 border-b border-[#E8DFD3] bg-[#FAF6F0]/95 backdrop-blur-md">
+      <header
+        className={`sticky top-0 z-30 border-b backdrop-blur-md ${
+          isCinemaHome
+            ? 'border-white/10 bg-[#101010]/95'
+            : 'border-[#E8DFD3] bg-[#FAF6F0]/95'
+        }`}
+      >
         <div className="mx-auto max-w-6xl px-4 py-3.5">
           <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
             <div>
               <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="text-2xl font-black tracking-tight text-[#2B2620] sm:text-[26px]">
+                <h1 className={`text-2xl font-black tracking-tight sm:text-[26px] ${isCinemaHome ? 'text-white' : 'text-[#2B2620]'}`}>
                   Bebs <span className="text-[#C85A32]">Family</span>
                 </h1>
-                <span className="rounded-full border border-[#3D6B52]/30 bg-[#3D6B52]/10 px-2.5 py-0.5 text-[11px] font-extrabold text-[#3D6B52]">
+                <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${
+                  isCinemaHome
+                    ? 'border-white/15 bg-white/10 text-white/85'
+                    : 'border-[#3D6B52]/30 bg-[#3D6B52]/10 text-[#3D6B52]'
+                }`}>
                   {catalog.length} titres • {profileEngine.watchedCount} vus
                 </span>
               </div>
-              <p className="mt-0.5 text-xs text-[#7A7167]">
+              <p className={`mt-0.5 text-xs ${isCinemaHome ? 'text-white/55' : 'text-[#7A7167]'}`}>
                 Le salon cinéma de <strong>Malo & Momo</strong>
               </p>
             </div>
@@ -2020,7 +2127,9 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
               <button
                 onClick={() => handleMassImportFromTmdb()}
                 disabled={isMassImportingTmdb}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#3D6B52] px-3.5 py-2 text-xs font-extrabold text-white shadow-2xs transition hover:bg-[#315742] disabled:opacity-50"
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold text-white shadow-2xs transition disabled:opacity-50 ${
+                  isCinemaHome ? 'bg-[#C8323E] hover:bg-[#A82331]' : 'bg-[#3D6B52] hover:bg-[#315742]'
+                }`}
               >
                 {isMassImportingTmdb ? (
                   <>
@@ -2042,14 +2151,22 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                   setTmdbKeyInput(tmdbApiKey);
                   setShowTmdbModal(true);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#E8DFD3] bg-white px-3 py-2 text-xs font-extrabold text-[#5C544B] transition hover:border-[#C85A32]"
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-extrabold transition hover:border-[#C85A32] ${
+                  isCinemaHome
+                    ? 'border-white/15 bg-white/5 text-white/80'
+                    : 'border-[#E8DFD3] bg-white text-[#5C544B]'
+                }`}
               >
                 <span>Réglages</span>
               </button>
 
               <button
                 onClick={() => setShowFiltersDrawer((v) => !v)}
-                className="inline-flex items-center gap-1 rounded-xl border border-[#E8DFD3] bg-white px-3 py-2 text-xs font-bold text-[#5C544B] hover:border-[#C85A32]"
+                className={`inline-flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-bold hover:border-[#C85A32] ${
+                  isCinemaHome
+                    ? 'border-white/15 bg-white/5 text-white/80'
+                    : 'border-[#E8DFD3] bg-white text-[#5C544B]'
+                }`}
                 title="Afficher/Masquer Mes Plateformes & Exclusions"
               >
                 <SlidersHorizontal className="h-3.5 w-3.5 text-[#C85A32]" />
@@ -2124,6 +2241,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
           {/* NAVIGATION 4 ONGLETS PILULES */}
           <nav className="mt-3 flex gap-2 overflow-x-auto pb-0.5 no-scrollbar">
             {[
+              { id: 'home', label: 'Accueil', count: null },
               { id: 'quiz', label: '🍿 Choisir ce soir', count: null },
               { id: 'catalogue', label: '🎬 Ma liste', count: catalogueList.length },
               { id: 'calibrate', label: '💬 Donner mon avis', count: swipeQueue.length },
@@ -2136,8 +2254,12 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                   onClick={() => setActiveTab(tab.id)}
                   className={`flex shrink-0 items-center gap-2 rounded-full border px-4 py-2 text-xs font-extrabold transition ${
                     active
-                      ? 'border-[#C85A32] bg-[#C85A32] text-white shadow-2xs'
-                      : 'border-[#E8DFD3] bg-white text-[#5C544B] hover:border-[#C85A32]/50 hover:text-[#2B2620]'
+                      ? isCinemaHome
+                        ? 'border-[#C8323E] bg-[#C8323E] text-white shadow-2xs'
+                        : 'border-[#C85A32] bg-[#C85A32] text-white shadow-2xs'
+                      : isCinemaHome
+                        ? 'border-white/15 bg-white/5 text-white/75 hover:border-white/30 hover:text-white'
+                        : 'border-[#E8DFD3] bg-white text-[#5C544B] hover:border-[#C85A32]/50 hover:text-[#2B2620]'
                   }`}
                 >
                   <span>{tab.label}</span>
@@ -2160,7 +2282,77 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
       {/* ====================================================================== */}
       {/* CONTENU PRINCIPAL                                                      */}
       {/* ====================================================================== */}
-      <main className="mx-auto max-w-6xl px-4 py-6">
+      <main className={`mx-auto px-4 py-6 ${isCinemaHome ? 'max-w-screen-2xl' : 'max-w-6xl'}`}>
+        {activeTab === 'home' && (
+          <div className="-mx-4 -mt-6 space-y-9 pb-10 sm:-mx-6">
+            {featuredItem && (
+              <section className="relative isolate flex min-h-[390px] items-end overflow-hidden bg-[#181818] sm:min-h-[470px]">
+                {(featuredItem.backdropUrl || featuredItem.posterUrl) && (
+                  <img
+                    src={featuredItem.backdropUrl || featuredItem.posterUrl}
+                    alt=""
+                    className="absolute inset-0 -z-20 h-full w-full object-cover object-center opacity-70"
+                  />
+                )}
+                <div className="absolute inset-0 -z-10 bg-gradient-to-r from-[#101010] via-[#101010]/75 to-transparent" />
+                <div className="absolute inset-0 -z-10 bg-gradient-to-t from-[#101010] via-transparent to-[#101010]/10" />
+                <div className="max-w-2xl px-5 pb-9 pt-28 sm:px-10 sm:pb-12 lg:px-14">
+                  <p className="text-xs font-black uppercase tracking-[0.2em] text-[#F06A67]">
+                    {featuredItem.statut === 'vu' ? 'Dans votre collection' : 'À découvrir'}
+                  </p>
+                  <h2 className="mt-3 text-3xl font-black leading-tight text-white sm:text-5xl">
+                    {featuredItem.titre}
+                  </h2>
+                  <p className="mt-2 text-sm font-semibold text-white/75">
+                    {featuredItem.type} {featuredItem.annee ? `• ${featuredItem.annee}` : ''}
+                    {featuredItem.duree ? ` • ${featuredItem.duree}` : ''}
+                  </p>
+                  {featuredItem.synopsis && (
+                    <p className="mt-3 line-clamp-3 max-w-xl text-sm leading-relaxed text-white/80 sm:text-base">
+                      {featuredItem.synopsis}
+                    </p>
+                  )}
+                  <div className="mt-5 flex flex-wrap gap-3">
+                    <button
+                      onClick={() => openDetailModal(featuredItem)}
+                      className="rounded-lg bg-white px-5 py-3 text-sm font-extrabold text-[#171717] transition hover:bg-white/85"
+                    >
+                      Voir la fiche
+                    </button>
+                    <button
+                      onClick={() => {
+                        setQuizStep(0);
+                        setQuizCompleted(false);
+                        setActiveTab('quiz');
+                      }}
+                      className="rounded-lg bg-white/15 px-5 py-3 text-sm font-extrabold text-white backdrop-blur-sm transition hover:bg-white/25"
+                    >
+                      Choisir selon mon envie
+                    </button>
+                  </div>
+                </div>
+              </section>
+            )}
+
+            <div className="space-y-8 px-4 sm:px-6 lg:px-8">
+              {homepageRails.map((section) => (
+                <CinemaRail
+                  key={section.title}
+                  title={section.title}
+                  items={section.items}
+                  onSelect={openDetailModal}
+                  dark
+                />
+              ))}
+              {homepageRails.length === 0 && (
+                <div className="rounded-2xl bg-white/5 p-8 text-center text-sm text-white/70">
+                  Le catalogue est vide pour le moment. Ajoutez des films pour commencer.
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* ==================================================================== */}
         {/* ONGLET 1 : 🧭 QUIZ DU SOIR (8 ÉTAPES -> TOP 5 SUR TOUTE L'API TMDB)  */}
         {/* ==================================================================== */}
