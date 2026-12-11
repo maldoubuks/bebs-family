@@ -46,7 +46,11 @@ import {
   GitBranch,
   Globe,
   Bot,
-  SlidersHorizontal
+  SlidersHorizontal,
+  Plus as PlusIcon,
+  Bell,
+  Settings,
+  Menu
 } from 'lucide-react';
 
 // ============================================================================
@@ -1123,9 +1127,13 @@ export default function App() {
     }
   });
   const [showFiltersDrawer, setShowFiltersDrawer] = useState(false);
+  const [showProfileMenu, setShowProfileMenu] = useState(false);
+  const [showImportMenu, setShowImportMenu] = useState(false);
+  const [importQuantity, setImportQuantity] = useState(200);
 
   // Navigation 4 onglets principaux
   const [activeTab, setActiveTab] = useState('home'); // 'home' | 'quiz' | 'catalogue' | 'calibrate' | 'dna_deploy'
+  const [navSection, setNavSection] = useState('home');
 
   // Onglet 1 : Quiz du Soir (3 choix -> Top 5 API TMDB)
   const [quizStep, setQuizStep] = useState(0);
@@ -1600,7 +1608,7 @@ export default function App() {
   }, [loading, tmdbApiKey, catalog, user, offlineMode]);
 
   // Charge les pages populaires par lots, puis vérifie la fiche et les offres françaises.
-  const handleMassImportFromTmdb = async (explicitKey) => {
+  const handleMassImportFromTmdb = async (explicitKey, quantity = importQuantity) => {
     const key = explicitKey || tmdbApiKey;
     if (!key) {
       setShowTmdbModal(true);
@@ -1611,7 +1619,7 @@ export default function App() {
     setImportProgress({ done: 0, total: 0 });
     notify('Recherche de nouveaux films et séries...');
     try {
-      const pagesPerType = 5;
+      const pagesPerType = Math.min(10, Math.max(1, Math.ceil(quantity / 20)));
       const firstPage = catalogImportPage;
       const lastPage = Math.min(500, firstPage + pagesPerType - 1);
       const candidates = [];
@@ -1653,14 +1661,15 @@ export default function App() {
         uniqueCandidates.push(candidate);
       });
 
-      setImportProgress({ done: 0, total: uniqueCandidates.length });
+      const limitedCandidates = uniqueCandidates.slice(0, quantity);
+      setImportProgress({ done: 0, total: limitedCandidates.length });
       let nextIndex = 0;
       let addedCount = 0;
       let verifiedCount = 0;
       let failedCount = 0;
       const workers = Array.from({ length: 5 }, async () => {
-        while (nextIndex < uniqueCandidates.length) {
-          const candidate = uniqueCandidates[nextIndex];
+        while (nextIndex < limitedCandidates.length) {
+          const candidate = limitedCandidates[nextIndex];
           nextIndex += 1;
           const docId = `tmdb-${candidate.media_type}-${candidate.id}`;
           try {
@@ -2404,40 +2413,51 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
       {/* HEADER BEBS FAMILY + BARRES DE FILTRES GLOBAUX                         */}
       {/* ====================================================================== */}
       <header
-        className="cinema-header sticky top-0 z-30 border-b border-white/10 bg-[#080808]/95 backdrop-blur-md"
+        className="cinema-header sticky top-0 z-30 border-b border-white/10 bg-[#080808]/92 backdrop-blur-xl"
       >
         <div className="mx-auto max-w-[1600px] px-4 py-3 sm:px-7">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-            <div className="shrink-0">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="cinema-wordmark text-3xl leading-none text-[#E50914]">
-                  Bebs <span className="text-white">Family</span>
-                </h1>
-                <span className="hidden rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-extrabold text-white/85 xl:inline-flex">
-                  {eligibleCatalog.length} titres • {profileEngine.watchedCount} vus
-                </span>
-              </div>
-              <p className="mt-0.5 hidden text-[10px] text-white/45 sm:block">
-                Le salon cinéma de <strong>Malo & Momo</strong>
-              </p>
-            </div>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setNavSection('home');
+                setActiveTab('home');
+              }}
+              className="cinema-wordmark shrink-0 text-3xl leading-none text-[#E50914]"
+              aria-label="Retour à l'accueil"
+            >
+              Bebs <span className="text-white">Family</span>
+            </button>
 
-            <nav className="no-scrollbar flex min-w-0 gap-1 overflow-x-auto lg:ml-5 lg:flex-1" aria-label="Navigation principale">
+            <nav className="no-scrollbar ml-2 flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" aria-label="Navigation principale">
               {[
                 { id: 'home', label: 'Accueil', count: null },
-                { id: 'quiz', label: 'Choisir ce soir', count: null },
-                { id: 'catalogue', label: 'Ma liste', count: catalogueList.length },
-                { id: 'calibrate', label: 'Donner mon avis', count: swipeQueue.length },
-                { id: 'dna_deploy', label: 'Profil', count: null }
+                { id: 'series', label: 'Séries', count: null },
+                { id: 'catalogue', label: 'Films', count: catalogueList.length },
+                { id: 'quiz', label: 'Ce soir', count: null },
+                { id: 'calibrate', label: 'Critiquer', count: swipeQueue.length },
+                { id: 'maListe', label: 'Ma liste', count: catalogueList.length }
               ].map((tab) => {
-                const active = activeTab === tab.id;
+                const active = navSection === tab.id;
                 return (
                   <button
                     key={tab.id}
-                    onClick={() => setActiveTab(tab.id)}
-                    className={`cinema-nav__item flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-bold transition ${
+                    onClick={() => {
+                      setNavSection(tab.id);
+                      if (tab.id === 'series') {
+                        setStatusFilter('ALL');
+                        setSearchQuery('');
+                        setActiveTab('catalogue');
+                      } else if (tab.id === 'maListe') {
+                        setStatusFilter('pas_vu');
+                        setActiveTab('catalogue');
+                      } else {
+                        setActiveTab(tab.id);
+                      }
+                    }}
+                    className={`cinema-nav__item flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-2 text-sm font-medium transition ${
                       active
-                        ? 'border-white/10 bg-white/15 text-white'
+                        ? 'border-transparent bg-white/12 text-white'
                         : 'border-transparent text-white/65 hover:bg-white/10 hover:text-white'
                     }`}
                   >
@@ -2452,60 +2472,111 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
               })}
             </nav>
 
-            <div className="flex shrink-0 flex-wrap items-center gap-2 lg:ml-auto">
+            <div className="relative flex shrink-0 items-center gap-1 lg:ml-auto">
               <button
-                onClick={() => handleMassImportFromTmdb()}
-                disabled={isMassImportingTmdb}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold text-white shadow-2xs transition disabled:opacity-50 ${
-                  'bg-[#E50914] hover:bg-[#b20710]'
-                }`}
-              >
-                {isMassImportingTmdb ? (
-                  <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    {importProgress?.total
-                      ? `Vérification ${importProgress.done}/${importProgress.total}`
-                      : 'Recherche...'}
-                  </>
-                ) : (
-                  <>
-                    <Zap className="h-3.5 w-3.5" />
-                    Ajouter des films
-                  </>
-                )}
-              </button>
-
-              <button
+                type="button"
                 onClick={() => {
-                  setTmdbKeyInput(tmdbApiKey);
-                  setShowTmdbModal(true);
+                  setNavSection('catalogue');
+                  setActiveTab('catalogue');
+                  window.setTimeout(() => {
+                    document.querySelector('[placeholder="Rechercher un film, une série ou un acteur..."]')?.focus();
+                  }, 0);
                 }}
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-extrabold transition hover:border-[#C85A32] ${
-                  'border-white/15 bg-white/5 text-white/80'
-                }`}
+                className="cinema-icon-button"
+                aria-label="Rechercher"
+                title="Rechercher"
               >
-                <span>Réglages</span>
+                <Search className="h-5 w-5" />
               </button>
 
-              <button
-                onClick={() => setShowFiltersDrawer((v) => !v)}
-                className={`inline-flex items-center gap-1 rounded-xl border px-3 py-2 text-xs font-bold hover:border-[#C85A32] ${
-                  'border-white/15 bg-white/5 text-white/80'
-                }`}
-                title="Afficher/Masquer Mes Plateformes & Exclusions"
-              >
-                <SlidersHorizontal className="h-3.5 w-3.5 text-[#C85A32]" />
-                <span className="hidden sm:inline">Filtres</span>
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowImportMenu((value) => !value)}
+                  className="cinema-icon-button"
+                  aria-label="Ajouter plusieurs films"
+                  title="Ajouter des films"
+                  disabled={isMassImportingTmdb}
+                >
+                  {isMassImportingTmdb ? <Loader2 className="h-5 w-5 animate-spin" /> : <PlusIcon className="h-5 w-5" />}
+                </button>
+                {showImportMenu && (
+                  <div className="cinema-header-menu absolute right-0 top-12 w-48">
+                    <p>Ajouter depuis TMDB</p>
+                    {[50, 100, 200, 300].map((quantity) => (
+                      <button
+                        key={quantity}
+                        type="button"
+                        onClick={() => {
+                          setImportQuantity(quantity);
+                          setShowImportMenu(false);
+                          handleMassImportFromTmdb(undefined, quantity);
+                        }}
+                      >
+                        {quantity} titres
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <button type="button" className="cinema-icon-button" aria-label="Notifications" title="Notifications">
+                <Bell className="h-5 w-5" />
               </button>
+
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowProfileMenu((value) => !value)}
+                  className="cinema-profile-button"
+                  aria-label="Menu profil"
+                  aria-expanded={showProfileMenu}
+                >
+                  BF
+                </button>
+                {showProfileMenu && (
+                  <div className="cinema-header-menu absolute right-0 top-12 w-56">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowProfileMenu(false);
+                        setNavSection('dna_deploy');
+                        setActiveTab('dna_deploy');
+                      }}
+                    >
+                      <User className="h-4 w-4" /> Profil
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowProfileMenu(false);
+                        setTmdbKeyInput(tmdbApiKey);
+                        setShowTmdbModal(true);
+                      }}
+                    >
+                      <Settings className="h-4 w-4" /> Réglages
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowProfileMenu(false);
+                        setShowFiltersDrawer((value) => !value);
+                      }}
+                    >
+                      <SlidersHorizontal className="h-4 w-4" /> Filtres & abonnements
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
           {/* BARRES "MES PLATEFORMES" & "EXCLURE CE QUI NOUS SAOULE CE SOIR" */}
           {showFiltersDrawer && (
-            <div className="mt-3 space-y-2.5 rounded-2xl border border-[#E8DFD3] bg-white/90 p-3 shadow-2xs">
+            <div className="mt-3 space-y-2.5 rounded-xl border border-white/12 bg-black/70 p-3 shadow-2xl backdrop-blur-xl">
               {/* Ligne 1 : MES PLATEFORMES */}
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="mr-1 text-[10px] font-black uppercase tracking-wider text-[#7A7167]">
+                <span className="mr-1 text-[10px] font-black uppercase tracking-wider text-white/55">
                   MES PLATEFORMES :
                 </span>
                 {STREAMING_PLATFORMS.filter((platform) => DEFAULT_MY_PLATFORMS.includes(platform.id)).map((plat) => {
@@ -2517,7 +2588,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                       className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition ${
                         active
                           ? `${plat.bg} ${plat.text} shadow-2xs ring-2 ring-[#2B2620]/15`
-                          : 'border border-[#E8DFD3] bg-[#FAF6F0] text-[#7A7167] opacity-65 hover:opacity-100'
+                          : 'border border-white/12 bg-white/5 text-white/55 opacity-65 hover:opacity-100'
                       }`}
                     >
                       <span>{plat.id}</span>
@@ -2529,8 +2600,8 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                   onClick={() => setOnlyMyPlatforms((v) => !v)}
                   className={`ml-auto rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition ${
                     onlyMyPlatforms
-                      ? 'border-[#C85A32] bg-[#C85A32] text-white'
-                      : 'border-[#E8DFD3] bg-[#FAF6F0] text-[#5C544B] hover:border-[#C85A32]'
+                      ? 'border-[#E50914] bg-[#E50914] text-white'
+                      : 'border-white/12 bg-white/5 text-white/65 hover:border-[#E50914]'
                   }`}
                 >
                   {onlyMyPlatforms ? '✓ Mes abonnements seulement' : 'Voir mes abonnements'}
@@ -2538,8 +2609,8 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
               </div>
 
               {/* Ligne 2 : EXCLURE CE QUI NOUS SAOULE CE SOIR */}
-              <div className="flex flex-wrap items-center gap-1.5 border-t border-[#F0E9DF] pt-2">
-                <span className="mr-1 text-[10px] font-black uppercase tracking-wider text-[#7A7167]">
+              <div className="flex flex-wrap items-center gap-1.5 border-t border-white/10 pt-2">
+                <span className="mr-1 text-[10px] font-black uppercase tracking-wider text-white/55">
                   À éviter ce soir :
                 </span>
                 {EXCLUSION_TAGS.map((tag) => {
@@ -2551,7 +2622,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                       className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold transition ${
                         excluded
                           ? 'border-rose-300 bg-rose-50 text-rose-800 line-through'
-                          : 'border-[#E8DFD3] bg-[#FAF6F0] text-[#5C544B] hover:border-[#C85A32]/50'
+                          : 'border-white/12 bg-white/5 text-white/65 hover:border-[#E50914]/50'
                       }`}
                     >
                       <span>{tag.emoji}</span>
@@ -2611,6 +2682,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                       onClick={() => {
                         setQuizStep(0);
                         setQuizCompleted(false);
+                        setNavSection('quiz');
                         setActiveTab('quiz');
                       }}
                       className="rounded-lg bg-white/15 px-5 py-3 text-sm font-extrabold text-white backdrop-blur-sm transition hover:bg-white/25"
