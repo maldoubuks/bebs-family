@@ -48,7 +48,6 @@ import {
   Bot,
   SlidersHorizontal,
   Plus as PlusIcon,
-  Bell,
   Settings,
   Menu
 } from 'lucide-react';
@@ -238,6 +237,20 @@ function isEligibleTmdbCandidate(item) {
 
 function isEligibleCatalogItem(item) {
   return hasModernRelease(item) && hasCommunityQuality(item);
+}
+
+// Les titres importés de TMDB n'ont pas d'étiquettes : on les déduit des genres,
+// de façon prudente, pour que « Exclure ce qui nous saoule » serve vraiment.
+function getContentWarnings(item) {
+  if (item.warnings?.length) return item.warnings;
+  const genres = (item.genres || []).map((genre) => genre.toLowerCase());
+  const has = (...names) => names.some((name) => genres.includes(name));
+  const light = has('comédie', 'comédie française', 'comédie dramatique', 'animation', 'familial', 'kids');
+  const warnings = [];
+  if (has('horreur', 'guerre', 'war & politics') || (has('crime') && has('thriller'))) warnings.push('violent');
+  if (has('drame', 'guerre') && !light) warnings.push('triste');
+  if (has('mystère') && has('science-fiction', 'science-fiction & fantastique')) warnings.push('complexe');
+  return warnings;
 }
 
 const EXCLUSION_TAGS = [
@@ -1502,7 +1515,7 @@ export default function App() {
       }
 
       if (excludedTags.length > 0) {
-        const itemWarnings = item.warnings || [];
+        const itemWarnings = getContentWarnings(item);
         if (excludedTags.some((ex) => itemWarnings.includes(ex))) return false;
         if (excludedTags.includes('lent') && item.da && item.da.rythme <= 2) return false;
       }
@@ -1922,6 +1935,39 @@ export default function App() {
   // --------------------------------------------------------------------------
   // E. MODALE FICHE DÉTAILLÉE FAÇON CINÉFAMILLE
   // --------------------------------------------------------------------------
+  // Échap ferme la fenêtre « Réglages du catalogue ».
+  useEffect(() => {
+    if (!showTmdbModal) return undefined;
+    const onKey = (event) => {
+      if (event.key === 'Escape') setShowTmdbModal(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showTmdbModal]);
+
+  // Les menus de l'en-tête se ferment avec Échap ou un clic ailleurs.
+  useEffect(() => {
+    if (!showImportMenu && !showProfileMenu) return undefined;
+    const close = () => {
+      setShowImportMenu(false);
+      setShowProfileMenu(false);
+    };
+    const onPointer = (event) => {
+      if (!event.target.closest?.('.cinema-header__actions')) close();
+    };
+    const onKey = (event) => {
+      if (event.key === 'Escape') close();
+    };
+    document.addEventListener('mousedown', onPointer);
+    document.addEventListener('touchstart', onPointer, { passive: true });
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onPointer);
+      document.removeEventListener('touchstart', onPointer);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [showImportMenu, showProfileMenu]);
+
   // Échap ferme la fiche (ou la bande-annonce en premier) et le fond ne défile
   // pas tant que la fiche est ouverte.
   useEffect(() => {
@@ -2164,10 +2210,29 @@ export default function App() {
     ].filter((section) => section.items.length > 0);
   }, [enrichedCatalog, myPlatforms]);
 
-  const navCounts = useMemo(() => ({
-    films: enrichedCatalog.filter((item) => item.type === 'Film').length,
-    toWatch: enrichedCatalog.filter((item) => item.statut !== 'vu').length
-  }), [enrichedCatalog]);
+  // Compteurs du menu de statut : mêmes filtres que la grille, statut mis à part.
+  const statusCounts = useMemo(() => {
+    const visible = applyGlobalFilters(enrichedCatalog).filter((item) => {
+      if (catalogTypeFilter !== 'ALL' && item.type !== catalogTypeFilter) return false;
+      if (availabilityFilter === 'available' && !hasNoCostOffer(item)) return false;
+      if (availabilityFilter === 'unchecked' && item.disponibilite?.verified) return false;
+      return true;
+    });
+    return {
+      toWatch: visible.filter((item) => item.statut === 'pas_vu').length,
+      seen: visible.filter((item) => item.statut === 'vu').length
+    };
+  }, [enrichedCatalog, onlyMyPlatforms, myPlatforms, excludedTags, catalogTypeFilter, availabilityFilter]);
+
+  // Mêmes filtres que l'écran ouvert par l'onglet (plateformes, exclusions,
+  // dispo sans achat) : le badge annonce exactement ce qu'on va voir.
+  const navCounts = useMemo(() => {
+    const visible = applyGlobalFilters(enrichedCatalog).filter(hasNoCostOffer);
+    return {
+      films: visible.filter((item) => item.type === 'Film').length,
+      toWatch: visible.filter((item) => item.statut === 'pas_vu').length
+    };
+  }, [enrichedCatalog, onlyMyPlatforms, myPlatforms, excludedTags]);
 
   const featuredItem = homepageRails[0]?.items[0] || enrichedCatalog[0] || null;
 
@@ -2741,7 +2806,10 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
               <div className="relative">
                 <button
                   type="button"
-                  onClick={() => setShowImportMenu((value) => !value)}
+                  onClick={() => {
+                    setShowProfileMenu(false);
+                    setShowImportMenu((value) => !value);
+                  }}
                   className="cinema-icon-button"
                   aria-label="Ajouter plusieurs films"
                   title="Ajouter des films"
@@ -2769,14 +2837,13 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                 )}
               </div>
 
-              <button type="button" className="cinema-header__notifications cinema-icon-button" aria-label="Notifications" title="Notifications">
-                <Bell className="h-5 w-5" />
-              </button>
-
               <div className="relative">
                 <button
                   type="button"
-                  onClick={() => setShowProfileMenu((value) => !value)}
+                  onClick={() => {
+                    setShowImportMenu(false);
+                    setShowProfileMenu((value) => !value);
+                  }}
                   className="cinema-profile-button"
                   aria-label="Menu profil"
                   aria-expanded={showProfileMenu}
@@ -3610,6 +3677,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
 
                 <div className="md:col-span-4">
                   <select
+                    aria-label="Filtrer par statut"
                     value={statusFilter}
                     onChange={(e) => setStatusFilter(e.target.value)}
                     className="w-full rounded-xl border border-white/10 bg-[#202020] px-3.5 py-3 text-sm font-bold text-white focus:border-[#E50914] focus:outline-none"
@@ -3617,8 +3685,8 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                     <option value="ALL">
                       {catalogTypeFilter === 'Série' ? 'Toutes les séries' : catalogTypeFilter === 'Film' ? 'Tous les films' : 'Tous les films & séries'}
                     </option>
-                    <option value="pas_vu">À voir ({eligibleCatalog.length - profileEngine.watchedCount})</option>
-                    <option value="vu">Déjà vus ({profileEngine.watchedCount})</option>
+                    <option value="pas_vu">À voir ({statusCounts.toWatch})</option>
+                    <option value="vu">Déjà vus ({statusCounts.seen})</option>
                     <option value="coups_de_coeur">Nos préférés</option>
                   </select>
                 </div>
@@ -3755,9 +3823,11 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                   ? 'Séries disponibles'
                   : catalogTypeFilter === 'Film'
                     ? 'Films disponibles'
-                    : availabilityFilter === 'available'
-                      ? 'Disponibles sans achat à l’unité'
-                      : 'Catalogue'}
+                    : statusFilter === 'pas_vu'
+                      ? 'À voir sur vos plateformes'
+                      : availabilityFilter === 'available'
+                        ? 'Disponibles sur vos plateformes'
+                        : 'Catalogue'}
               </h2>
               <span className="text-xs font-bold text-white/55">{catalogueList.length} titres</span>
             </div>
