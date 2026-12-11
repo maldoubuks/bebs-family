@@ -1449,3 +1449,32 @@ textarea {
     padding: 0.25rem 1.1rem 1.5rem;
   }
 }
+
+/* Filtres plateformes : vos abonnements, puis toutes les autres. */
+.cinema-platform-filters__label {
+  flex-basis: 100%;
+  color: rgb(255 255 255 / 55%);
+  font-size: 0.68rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.cinema-platform-filter__count {
+  margin-left: 0.5rem;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 10%);
+  padding: 0.05rem 0.45rem;
+  color: rgb(255 255 255 / 70%);
+  font-size: 0.68rem;
+  font-weight: 800;
+}
+
+.cinema-platform-filter.is-empty {
+  opacity: 0.45;
+}
+
+.cinema-platform-others {
+  border-top: 1px solid rgb(255 255 255 / 10%);
+  padding-top: 0.75rem;
+}

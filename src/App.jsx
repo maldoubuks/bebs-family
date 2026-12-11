@@ -155,20 +155,35 @@ const REACTION_MAP = REACTIONS.reduce((acc, r) => {
   return acc;
 }, {});
 
+// Plateformes françaises, avec l'identifiant et le logo officiel TMDB.
 const STREAMING_PLATFORMS = [
-  { id: 'Netflix', short: 'N', bg: 'bg-[#E50914]', text: 'text-white', tmdbId: 8 },
-  { id: 'Prime Video', short: 'prime', bg: 'bg-[#00A8E1]', text: 'text-white', tmdbId: 119 },
-  { id: 'Disney+', short: 'D+', bg: 'bg-[#0063E5]', text: 'text-white', tmdbId: 337 },
-  { id: 'Canal+', short: 'C+', bg: 'bg-[#111111]', text: 'text-white', tmdbId: 381 },
-  { id: 'Ciné+ OCS', short: 'OCS', bg: 'bg-[#FF6600]', text: 'text-white', tmdbId: 56 },
-  { id: 'Max', short: 'max', bg: 'bg-[#002BE7]', text: 'text-white', tmdbId: 1899 },
-  { id: 'Apple TV+', short: 'tv+', bg: 'bg-[#2C2C2E]', text: 'text-white', tmdbId: 350 },
-  { id: 'YouTube', short: 'YT', bg: 'bg-[#FF0000]', text: 'text-white', tmdbId: 192 },
-  { id: 'Sooner', short: 'SNR', bg: 'bg-[#6D28D9]', text: 'text-white', tmdbId: 531 },
-  { id: 'Arte', short: 'arte', bg: 'bg-[#FA481C]', text: 'text-white', tmdbId: 234 },
-  { id: 'TF1+', short: 'TF1+', bg: 'bg-[#0033A0]', text: 'text-white', tmdbId: 1967 },
-  { id: 'Paramount+', short: 'P+', bg: 'bg-[#0064FF]', text: 'text-white', tmdbId: 531 }
+  { id: 'Netflix', short: 'N', bg: 'bg-[#E50914]', text: 'text-white', tmdbId: 8, logo: '/rK1KljqmbvO9HQa1PBFLILWah72.png' },
+  { id: 'Prime Video', short: 'prime', bg: 'bg-[#00A8E1]', text: 'text-white', tmdbId: 119, logo: '/gMZdpavHmxFNnLpMHwVxfqeux2g.png' },
+  { id: 'Disney+', short: 'D+', bg: 'bg-[#0063E5]', text: 'text-white', tmdbId: 337, logo: '/5eZ872CghnHFLB1j8grszbrx0dx.png' },
+  { id: 'Canal+', short: 'C+', bg: 'bg-[#111111]', text: 'text-white', tmdbId: 381, logo: '/gliWKhLJVdm7QwL1braBCRko5dx.png' },
+  { id: 'Ciné+ OCS', short: 'OCS', bg: 'bg-[#FF6600]', text: 'text-white', tmdbId: 685, logo: '/5sfivEdalxJRF96pcTQ8bffu05s.png' },
+  { id: 'Apple TV+', short: 'tv+', bg: 'bg-[#2C2C2E]', text: 'text-white', tmdbId: 350, logo: '/v9SnyvYt0U3KGgBH3Sbh3z4yODe.png' },
+  { id: 'Max', label: 'HBO Max', short: 'max', bg: 'bg-[#002BE7]', text: 'text-white', tmdbId: 1899, logo: '/skypuy7SXuugIQeYg0IglmzoKaS.png' },
+  { id: 'Paramount+', short: 'P+', bg: 'bg-[#0064FF]', text: 'text-white', tmdbId: 531, logo: '/pkx3klJlwW5JdtaulvDx6hDNtch.png' },
+  { id: 'TF1+', short: 'TF1+', bg: 'bg-[#0033A0]', text: 'text-white', tmdbId: 1754, logo: '/j5w5U61YwOM6Adiaa5zuEVqrpP8.png' },
+  { id: 'M6+', short: 'M6+', bg: 'bg-[#1B1B1B]', text: 'text-white', tmdbId: 147, logo: '/9o7nQnmlVE94XqPcMhVPGycatxU.png' },
+  { id: 'France.tv', short: 'ftv', bg: 'bg-[#1D1D9B]', text: 'text-white', tmdbId: 2535, logo: '/dZtmGfUhFagm7YNk1Idol1T2t7e.png' },
+  { id: 'Arte', short: 'arte', bg: 'bg-[#FA481C]', text: 'text-white', tmdbId: 234, logo: '/ieo2l4zOaljYqJNGxWY8jWryld5.png' },
+  { id: 'Crunchyroll', short: 'CR', bg: 'bg-[#F47521]', text: 'text-white', tmdbId: 283, logo: '/uFL3c4Cq8M6WoLymlC5Y8bmGytV.png' },
+  { id: 'ADN', short: 'ADN', bg: 'bg-[#0096FF]', text: 'text-white', tmdbId: 415, logo: '/lqW5wpRdZQrAPiHv1nZo3j8t4BW.png' },
+  { id: 'MUBI', short: 'MUBI', bg: 'bg-[#001489]', text: 'text-white', tmdbId: 11, logo: '/k7iSlvgWzZuO4zU5PcBjhABMuia.png' },
+  { id: 'Universal+', short: 'U+', bg: 'bg-[#1B1B1B]', text: 'text-white', tmdbId: 1889, logo: '/j3Q750FwRyIejO5MrNu25Kia57.png' },
+  { id: 'Shadowz', short: 'SHZ', bg: 'bg-[#1B1B1B]', text: 'text-white', tmdbId: 513, logo: '/4Hmt479nSu8j4JIFDu6WPqsc6AT.png' },
+  { id: 'Hayu', short: 'hayu', bg: 'bg-[#1B1B1B]', text: 'text-white', tmdbId: 223, logo: '/rQt1hWSiUthS3vDuIEO9NiJa3nN.png' },
+  { id: 'LaCinetek', short: 'LCT', bg: 'bg-[#1B1B1B]', text: 'text-white', tmdbId: 310, logo: '/gONX9BWf5xEK9UgXDtVWouq7eSu.png' },
+  { id: 'Sooner', short: 'SNR', bg: 'bg-[#6D28D9]', text: 'text-white', tmdbId: 389, logo: '/a9ZXOebUSXGUFxTi3N36sA8wSSh.png' },
+  { id: 'Molotov', short: 'MLT', bg: 'bg-[#1B1B1B]', text: 'text-white', tmdbId: 1967, logo: '/g8P4BJ2Wrya0VkbGUxBoUqpXtSs.png' },
+  { id: 'Pluto TV', short: 'PLT', bg: 'bg-[#1B1B1B]', text: 'text-white', tmdbId: 300, logo: '/fN4czqaMQNLeF6sSSIjGbAWzvwK.png' },
+  { id: 'Rakuten TV', short: 'RKT', bg: 'bg-[#BF0000]', text: 'text-white', tmdbId: 35, logo: '/872dfVu1biZISJ8rO143CZZutPR.png' },
+  { id: 'YouTube', short: 'YT', bg: 'bg-[#FF0000]', text: 'text-white', tmdbId: 192, logo: '/5Maob4o5w8oZnNeYpCDyVFD3M7X.png' }
 ];
+
+const getPlatformLabel = (id) => STREAMING_PLATFORMS.find((entry) => entry.id === id)?.label || id;
 
 const DEFAULT_MY_PLATFORMS = ['Disney+', 'Prime Video', 'Canal+', 'Netflix', 'Apple TV+', 'Ciné+ OCS'];
 const MY_PLATFORMS_PREF_VERSION = 2;
@@ -208,17 +223,36 @@ const TMDB_GENRE_NAMES = {
 };
 
 function normalizePlatformName(providerName) {
-  const name = providerName.toLowerCase();
+  const name = String(providerName || '').toLowerCase().trim();
+  // Les marques d'abord : « Cine+ OCS Amazon Channel » est Ciné+ OCS, pas
+  // Prime Video, et « HBO Max Amazon Channel » est HBO Max.
   if (name.includes('netflix')) return 'Netflix';
-  if (name.includes('amazon') || name.includes('prime')) return 'Prime Video';
-  if (name.includes('canal')) return 'Canal+';
-  if (name.includes('disney')) return 'Disney+';
-  if (name.includes('max')) return 'Max';
-  if (name.includes('ocs') || name.includes('ciné+')) return 'Ciné+ OCS';
-  if (name.includes('apple')) return 'Apple TV+';
-  if (name.includes('arte')) return 'Arte';
+  if (name.includes('cine+') || name.includes('ciné+') || /\bocs\b/.test(name)) return 'Ciné+ OCS';
+  if (name.includes('hbo max') || name === 'max') return 'Max';
   if (name.includes('paramount')) return 'Paramount+';
-  return providerName;
+  if (name.includes('disney')) return 'Disney+';
+  if (name.includes('canal')) return 'Canal+';
+  if (name.includes('apple tv')) return 'Apple TV+';
+  if (name.includes('tf1')) return 'TF1+';
+  if (name.includes('m6')) return 'M6+';
+  if (name.includes('france tv') || name.includes('france.tv') || name.includes('francetv')) return 'France.tv';
+  if (name.includes('arte')) return 'Arte';
+  if (name.includes('crunchyroll')) return 'Crunchyroll';
+  if (name.includes('animation digital network') || name.includes('anime digital network')) return 'ADN';
+  if (name.includes('mubi')) return 'MUBI';
+  if (name.includes('universal+')) return 'Universal+';
+  if (name.includes('shadowz')) return 'Shadowz';
+  if (name.includes('hayu')) return 'Hayu';
+  if (name.includes('lacinetek')) return 'LaCinetek';
+  if (name.includes('sooner')) return 'Sooner';
+  if (name.includes('molotov')) return 'Molotov';
+  if (name.includes('pluto')) return 'Pluto TV';
+  if (name.includes('rakuten')) return 'Rakuten TV';
+  if (name.includes('youtube')) return 'YouTube';
+  // Autres chaînes Amazon (MGM, Action Max…) : abonnement à part.
+  if (name.includes('channel')) return String(providerName).replace(/\s*amazon channel\s*$/i, '').trim();
+  if (name.includes('amazon') || name.includes('prime')) return 'Prime Video';
+  return String(providerName).trim();
 }
 
 const MINIMUM_RELEASE_YEAR = 1990;
@@ -894,7 +928,10 @@ function getAvailabilityProviders(item) {
 function ProviderMark({ provider, compact = false, offerLabel, showOffer = true, showName = true }) {
   const platformName = normalizePlatformName(provider.name);
   const platform = STREAMING_PLATFORMS.find((entry) => entry.id.toLowerCase() === platformName.toLowerCase());
-  const logoUrl = provider.logo
+  const displayName = platform?.label || platformName;
+  const logoUrl = platform?.logo
+    ? `https://image.tmdb.org/t/p/w92${platform.logo}`
+    : provider.logo
     ? provider.logo.startsWith('http')
       ? provider.logo
       : `https://image.tmdb.org/t/p/w92${provider.logo}`
@@ -903,8 +940,8 @@ function ProviderMark({ provider, compact = false, offerLabel, showOffer = true,
   return (
     <span
       className={`cinema-provider ${compact ? 'cinema-provider--compact' : ''}`}
-      title={showOffer && offerLabel ? `${platformName} · ${offerLabel}` : platformName}
-      aria-label={showOffer && offerLabel ? `${platformName}, ${offerLabel}` : platformName}
+      title={showOffer && offerLabel ? `${displayName} · ${offerLabel}` : displayName}
+      aria-label={showOffer && offerLabel ? `${displayName}, ${offerLabel}` : displayName}
       role={showName ? undefined : 'img'}
     >
       {logoUrl ? (
@@ -914,7 +951,7 @@ function ProviderMark({ provider, compact = false, offerLabel, showOffer = true,
           {platform?.short || platformName.slice(0, 3)}
         </span>
       )}
-      {showName && <span className="cinema-provider__name">{platformName}</span>}
+      {showName && <span className="cinema-provider__name">{displayName}</span>}
       {showOffer && offerLabel && <span className="cinema-provider__offer">{offerLabel}</span>}
     </span>
   );
@@ -1550,9 +1587,9 @@ export default function App() {
     }));
   }, [eligibleCatalog, profileEngine]);
 
-  const applyGlobalFilters = (list) => {
+  const applyGlobalFilters = (list, { ignorePlatforms = false } = {}) => {
     return list.filter((item) => {
-      if (onlyMyPlatforms && myPlatforms.length > 0) {
+      if (!ignorePlatforms && onlyMyPlatforms && myPlatforms.length > 0) {
         const hasMatch = getAvailabilityProviders(item).some((provider) =>
           myPlatforms.some((platform) => normalizePlatformName(provider.name).toLowerCase() === platform.toLowerCase())
         );
@@ -2240,7 +2277,9 @@ export default function App() {
   // F. LISTES FILTRÉES POUR CATALOGUE & CALIBRATION
   // --------------------------------------------------------------------------
   const catalogueList = useMemo(() => {
-    const base = applyGlobalFilters(enrichedCatalog);
+    // Une plateforme choisie à la main (même hors abonnements) l'emporte sur
+    // le filtre « mes abonnements ».
+    const base = applyGlobalFilters(enrichedCatalog, { ignorePlatforms: platformFilters.length > 0 });
     return base
       .filter((item) => {
         if (catalogTypeFilter !== 'ALL' && item.type !== catalogTypeFilter) return false;
@@ -2277,18 +2316,37 @@ export default function App() {
       });
   }, [enrichedCatalog, onlyMyPlatforms, myPlatforms, excludedTags, statusFilter, catalogTypeFilter, availabilityFilter, platformFilters, searchQuery, sortBy]);
 
-  const availablePlatformOptions = useMemo(() => {
-    const providers = new Map();
-    enrichedCatalog.filter(hasNoCostOffer).forEach((item) => {
-      getAvailabilityProviders(item).forEach((provider) => {
-        const platformName = normalizePlatformName(provider.name);
-        if (!myPlatforms.includes(platformName)) return;
-        const key = platformName.toLowerCase();
-        if (!providers.has(key)) providers.set(key, provider);
+  // Filtres plateformes : vos abonnements d'abord, puis toutes les autres
+  // (connues ou présentes dans la liste), avec le nombre de titres de chacune.
+  const platformFilterRows = useMemo(() => {
+    const counts = new Map();
+    const logos = new Map();
+    applyGlobalFilters(enrichedCatalog, { ignorePlatforms: true })
+      .filter(hasNoCostOffer)
+      .filter((item) => catalogTypeFilter === 'ALL' || item.type === catalogTypeFilter)
+      .filter((item) => statusFilter !== 'pas_vu' || item.statut === 'pas_vu')
+      .filter((item) => statusFilter !== 'vu' || item.statut === 'vu')
+      .forEach((item) => {
+        const seenHere = new Set();
+        ['included', 'free', 'ads'].flatMap((category) => item.disponibilite?.[category] || [])
+          .forEach((provider) => {
+            const name = normalizePlatformName(provider.name);
+            if (!logos.has(name) && provider.logo) logos.set(name, provider.logo);
+            if (seenHere.has(name)) return;
+            seenHere.add(name);
+            counts.set(name, (counts.get(name) || 0) + 1);
+          });
       });
-    });
-    return [...providers.values()];
-  }, [enrichedCatalog, myPlatforms]);
+    const known = STREAMING_PLATFORMS.map((platform) => platform.id);
+    const toOption = (name) => ({ name, count: counts.get(name) || 0, provider: { name, logo: logos.get(name) || null } });
+    const mine = myPlatforms.map(toOption);
+    const others = [...new Set([...known, ...counts.keys()])]
+      .filter((name) => !myPlatforms.includes(name))
+      .map(toOption)
+      .filter((option) => known.includes(option.name) || option.count > 0)
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+    return { mine, others };
+  }, [enrichedCatalog, myPlatforms, excludedTags, catalogTypeFilter, statusFilter]);
 
   const homepageRails = useMemo(() => {
     const availableCatalog = enrichedCatalog
@@ -2935,7 +2993,7 @@ export default function App() {
                 <span className="mr-1 text-[10px] font-black uppercase tracking-wider text-white/55">
                   MES PLATEFORMES :
                 </span>
-                {STREAMING_PLATFORMS.filter((platform) => DEFAULT_MY_PLATFORMS.includes(platform.id)).map((plat) => {
+                {STREAMING_PLATFORMS.map((plat) => {
                   const active = myPlatforms.includes(plat.id);
                   return (
                     <button
@@ -2947,7 +3005,7 @@ export default function App() {
                           : 'border border-white/12 bg-white/5 text-white/55 opacity-65 hover:opacity-100'
                       }`}
                     >
-                      <span>{plat.id}</span>
+                      <span>{plat.label || plat.id}</span>
                     </button>
                   );
                 })}
@@ -3828,6 +3886,7 @@ export default function App() {
                 </div>
               </div>
               <div className="cinema-platform-filters mt-4" aria-label="Filtrer par plateforme">
+                <span className="cinema-platform-filters__label">Mes plateformes</span>
                 <button
                   type="button"
                   aria-pressed={platformFilters.length === 0}
@@ -3836,14 +3895,13 @@ export default function App() {
                 >
                   Toutes
                 </button>
-                {availablePlatformOptions.map((provider) => {
-                  const name = normalizePlatformName(provider.name);
+                {platformFilterRows.mine.map(({ name, count, provider }) => {
                   const isSelected = platformFilters.includes(name);
                   return (
                     <button
                       key={name}
                       type="button"
-                      aria-label={`Filtrer par ${name}`}
+                      aria-label={`Filtrer par ${getPlatformLabel(name)} (${count} titres)`}
                       aria-pressed={isSelected}
                       onClick={() => setPlatformFilters((current) =>
                         current.includes(name) ? current.filter((platform) => platform !== name) : [...current, name]
@@ -3851,10 +3909,36 @@ export default function App() {
                       className={`cinema-platform-filter ${isSelected ? 'is-active' : ''}`}
                     >
                       <ProviderMark provider={provider} compact showOffer={false} />
+                      <span className="cinema-platform-filter__count">{count}</span>
                     </button>
                   );
                 })}
               </div>
+              <details className="cinema-platform-others mt-3" open={platformFilters.some((name) => !myPlatforms.includes(name)) || undefined}>
+                <summary className="cursor-pointer text-xs font-bold text-white/60">
+                  Toutes les autres plateformes ({platformFilterRows.others.length})
+                </summary>
+                <div className="cinema-platform-filters mt-3">
+                  {platformFilterRows.others.map(({ name, count, provider }) => {
+                    const isSelected = platformFilters.includes(name);
+                    return (
+                      <button
+                        key={name}
+                        type="button"
+                        aria-label={`Filtrer par ${getPlatformLabel(name)} (${count} titres)`}
+                        aria-pressed={isSelected}
+                        onClick={() => setPlatformFilters((current) =>
+                          current.includes(name) ? current.filter((platform) => platform !== name) : [...current, name]
+                        )}
+                        className={`cinema-platform-filter ${isSelected ? 'is-active' : ''} ${count === 0 ? 'is-empty' : ''}`}
+                      >
+                        <ProviderMark provider={provider} compact showOffer={false} />
+                        <span className="cinema-platform-filter__count">{count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </details>
               <details className="mt-3 border-t border-white/10 pt-3">
                 <summary className="cursor-pointer text-xs font-bold text-white/60">Plus de filtres</summary>
                 <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -3955,7 +4039,9 @@ export default function App() {
             {/* GRILLE DU CATALOGUE */}
             <div className="flex items-end justify-between gap-3">
               <h2 className="text-lg font-black text-white">
-                {catalogTypeFilter === 'Série'
+                {platformFilters.length > 0
+                  ? `${statusFilter === 'pas_vu' ? 'À voir' : 'Disponible'} sur ${platformFilters.map(getPlatformLabel).join(', ')}`
+                  : catalogTypeFilter === 'Série'
                   ? 'Séries disponibles'
                   : catalogTypeFilter === 'Film'
                     ? 'Films disponibles'
