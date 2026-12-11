@@ -2550,7 +2550,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
     >
       {/* TOAST NOTIFICATION */}
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-2xl border border-[#E8DFD3] bg-[#2B2620] px-4 py-3 text-xs font-bold text-white shadow-2xl sm:text-sm">
+        <div className="cinema-toast fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-2xl border border-[#E8DFD3] bg-[#2B2620] px-4 py-3 text-xs font-bold text-white shadow-2xl sm:text-sm">
           <Sparkles className="h-4 w-4 shrink-0 text-[#E07A5F]" />
           <span>{toast}</span>
         </div>
@@ -2562,21 +2562,21 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
       <header
         className="cinema-header sticky top-0 z-30 border-b border-white/10 bg-[#080808]/92 backdrop-blur-xl"
       >
-        <div className="mx-auto max-w-[1600px] px-4 py-3 sm:px-7">
-          <div className="flex items-center gap-3">
+        <div className="cinema-header__inner mx-auto max-w-[1600px] px-4 py-3 sm:px-7">
+          <div className="cinema-header__bar flex items-center gap-3">
             <button
               type="button"
               onClick={() => {
                 setNavSection('home');
                 setActiveTab('home');
               }}
-              className="cinema-wordmark shrink-0 text-3xl leading-none text-[#E50914]"
+              className="cinema-header__brand cinema-wordmark shrink-0 text-3xl leading-none text-[#E50914]"
               aria-label="Retour à l'accueil"
             >
               Bebs <span className="text-white">Family</span>
             </button>
 
-            <nav className="no-scrollbar ml-2 flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" aria-label="Navigation principale">
+            <nav className="cinema-header__nav no-scrollbar ml-2 flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" aria-label="Navigation principale">
               {[
                 { id: 'home', label: 'Accueil', count: null },
                 { id: 'series', label: 'Séries', count: null },
@@ -2626,7 +2626,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
               })}
             </nav>
 
-            <div className="relative flex shrink-0 items-center gap-1 lg:ml-auto">
+            <div className="cinema-header__actions relative flex shrink-0 items-center gap-1 lg:ml-auto">
               <button
                 type="button"
                 onClick={() => {
@@ -2675,7 +2675,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                 )}
               </div>
 
-              <button type="button" className="cinema-icon-button" aria-label="Notifications" title="Notifications">
+              <button type="button" className="cinema-header__notifications cinema-icon-button" aria-label="Notifications" title="Notifications">
                 <Bell className="h-5 w-5" />
               </button>
 
@@ -2795,7 +2795,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
       {/* ====================================================================== */}
       {/* CONTENU PRINCIPAL                                                      */}
       {/* ====================================================================== */}
-      <main className={`mx-auto px-4 py-6 ${isCinemaHome ? 'max-w-screen-2xl' : 'max-w-6xl'}`}>
+      <main className={`cinema-main mx-auto px-4 py-6 ${isCinemaHome ? 'max-w-screen-2xl' : 'max-w-6xl'}`}>
         {activeTab === 'home' && (
           <div className="cinema-home -mx-4 -mt-6 space-y-9 pb-10 sm:-mx-6">
             {featuredItem && (
@@ -2826,7 +2826,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                       {featuredItem.synopsis}
                     </p>
                   )}
-                  <div className="mt-5 flex flex-wrap gap-3">
+                  <div className="cinema-hero__actions mt-5 flex flex-wrap gap-3">
                     <button
                       onClick={() => openDetailModal(featuredItem)}
                       className="rounded-lg bg-white px-5 py-3 text-sm font-extrabold text-[#171717] transition hover:bg-white/85"
@@ -3628,7 +3628,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
               <span className="text-xs font-bold text-white/55">{catalogueList.length} titres</span>
             </div>
             {catalogueList.length > 0 ? (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="cinema-catalog-grid grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {catalogueList.map((item) => (
                 <article
                   key={item.id}
@@ -4301,8 +4301,8 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
       {/* MODALE 2 : CLÉ API OFFICIELLE TMDB                                     */}
       {/* ====================================================================== */}
       {showTmdbModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg rounded-3xl border border-[#E8DFD3] bg-white p-6 shadow-2xl">
+        <div className="cinema-settings-modal fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+          <div className="cinema-settings-modal__panel w-full max-w-lg rounded-3xl border border-[#E8DFD3] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Key className="h-5 w-5 text-[#C85A32]" />
