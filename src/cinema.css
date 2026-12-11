@@ -495,6 +495,19 @@ textarea {
   border-top: 1px solid rgb(255 255 255 / 10%);
 }
 
+.cinema-watch-row--link {
+  color: inherit;
+  text-decoration: none;
+  transition: background-color 150ms ease;
+}
+
+.cinema-watch-row--link:hover .cinema-watch-row__status,
+.cinema-watch-row--link:focus-visible .cinema-watch-row__status {
+  border-color: #fff;
+  background: #fff;
+  color: #0b0b0b;
+}
+
 .cinema-watch-row:first-child {
   border-top: 0;
 }

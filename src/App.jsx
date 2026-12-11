@@ -949,6 +949,23 @@ function AvailabilitySummary({ item, compact = false, logoOnly = false }) {
   );
 }
 
+// Lien direct vers le titre sur la plateforme (sa recherche), sinon la page
+// « où regarder » de TMDB qui renvoie vers chaque service.
+function getWatchUrl(platformName, item) {
+  const q = encodeURIComponent(item?.titre || '');
+  const searchUrls = {
+    netflix: `https://www.netflix.com/search?q=${q}`,
+    'prime video': `https://www.primevideo.com/search?phrase=${q}`,
+    'disney+': `https://www.disneyplus.com/search?q=${q}`,
+    'apple tv+': `https://tv.apple.com/fr/search?term=${q}`
+  };
+  const direct = searchUrls[platformName.toLowerCase()];
+  if (direct) return direct;
+  const mediaType = item?.tmdbMediaType || (item?.type === 'Série' ? 'tv' : 'movie');
+  if (item?.tmdbId) return `https://www.themoviedb.org/${mediaType}/${item.tmdbId}/watch?locale=FR`;
+  return `https://www.google.com/search?q=${q}+regarder+${encodeURIComponent(platformName)}`;
+}
+
 function WatchOfferList({ item }) {
   const availability = item?.disponibilite;
   if (!availability?.verified) {
@@ -979,14 +996,21 @@ function WatchOfferList({ item }) {
   return (
     <div className="cinema-watch-list">
       {[...rows.values()].map((row) => (
-        <div key={row.name} className="cinema-watch-row">
+        <a
+          key={row.name}
+          href={getWatchUrl(row.name, item)}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="cinema-watch-row cinema-watch-row--link"
+          aria-label={`Regarder ${item.titre} sur ${row.name}`}
+        >
           <ProviderMark provider={row.provider} />
           <div className="cinema-watch-row__text">
             <span>{row.detail}</span>
             <small>{row.label}</small>
           </div>
-          <span className="cinema-watch-row__status">Disponible</span>
-        </div>
+          <span className="cinema-watch-row__status">Regarder ›</span>
+        </a>
       ))}
     </div>
   );
@@ -2028,12 +2052,27 @@ export default function App() {
           };
           setSelectedItem(merged);
 
-          fetch(`https://api.themoviedb.org/3/${mediaType}/${tmdbId}/similar?api_key=${encodeURIComponent(tmdbApiKey)}&language=fr-FR&page=1`)
+          // « recommendations » (ce que regardent les spectateurs du même titre)
+          // est bien plus pertinent que « similar » ; ce dernier complète si besoin.
+          // Un minimum de votes écarte les titres obscurs notés 5/5 par 3 personnes.
+          const tmdbList = (endpoint) => fetch(`https://api.themoviedb.org/3/${mediaType}/${tmdbId}/${endpoint}?api_key=${encodeURIComponent(tmdbApiKey)}&language=fr-FR&page=1`)
             .then((response) => response.ok ? response.json() : null)
-            .then((data) => {
-              const candidates = (data?.results || [])
+            .then((data) => data?.results || [])
+            .catch(() => []);
+          Promise.all([tmdbList('recommendations'), tmdbList('similar')])
+            .then(([recommended, similar]) => {
+              const seen = new Set();
+              const quality = (candidate) => Number(candidate.vote_average) >= MINIMUM_TMDB_RATING && Number(candidate.vote_count) >= 50;
+              const pool = recommended.filter(quality).length >= 6 ? recommended : [...recommended, ...similar];
+              const candidates = pool
+                .filter((candidate) => {
+                  if (seen.has(candidate.id)) return false;
+                  seen.add(candidate.id);
+                  return true;
+                })
                 .filter((candidate) => Number(candidate.release_date?.slice(0, 4) || candidate.first_air_date?.slice(0, 4) || 0) >= MINIMUM_RELEASE_YEAR)
                 .filter((candidate) => Number(candidate.vote_average) >= MINIMUM_TMDB_RATING)
+                .filter((candidate) => Number(candidate.vote_count) >= 50)
                 .slice(0, 10);
               setSimilarItems(candidates.map((candidate) => ({
                 id: `tmdb-${mediaType}-${candidate.id}`,
@@ -4068,15 +4107,38 @@ export default function App() {
                     </h2>
                   </div>
 
-                  {selectedItem.trailerYoutubeKey ? (
-                    <button
-                      onClick={() => setShowTrailer(true)}
-                      className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-extrabold text-white shadow-lg hover:bg-red-500"
-                    >
-                      <Play className="h-4 w-4 fill-white" />
-                      Bande-annonce
-                    </button>
-                  ) : null}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {(() => {
+                      // Plateforme sans achat, de préférence parmi vos abonnements.
+                      const availability = selectedItem.disponibilite || {};
+                      const noCost = availability.verified
+                        ? ['included', 'free', 'ads'].flatMap((category) => availability[category] || [])
+                        : [];
+                      const provider = noCost.find((entry) => myPlatforms.includes(normalizePlatformName(entry.name))) || noCost[0];
+                      if (!provider) return null;
+                      const platformName = normalizePlatformName(provider.name);
+                      return (
+                        <a
+                          href={getWatchUrl(platformName, selectedItem)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-2 rounded-xl bg-[#ffffff] px-4 py-2.5 text-xs font-extrabold text-black shadow-lg hover:bg-[#e5e5e5]"
+                        >
+                          <Play className="h-4 w-4 fill-black" />
+                          Regarder sur {platformName}
+                        </a>
+                      );
+                    })()}
+                    {selectedItem.trailerYoutubeKey ? (
+                      <button
+                        onClick={() => setShowTrailer(true)}
+                        className="inline-flex items-center gap-2 rounded-xl bg-white/15 px-4 py-2.5 text-xs font-extrabold text-white shadow-lg hover:bg-white/25"
+                      >
+                        <Play className="h-4 w-4 fill-white" />
+                        Bande-annonce
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
               </div>
             )}
@@ -4109,7 +4171,6 @@ export default function App() {
                 <section className="cinema-similar">
                   <div className="flex items-end justify-between gap-3">
                     <h3>Dans le même esprit</h3>
-                    <span>10 titres maximum</span>
                   </div>
                   <div className="cinema-similar__rail">
                     {similarItems.map((similar) => (
