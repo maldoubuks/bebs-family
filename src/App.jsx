@@ -785,7 +785,7 @@ function PlatformPill({ name }) {
 
 function getAvailabilityProviders(item) {
   const availability = item?.disponibilite;
-  return ['included', 'free', 'ads'].flatMap((category) => availability?.[category] || []);
+  return ['included', 'free', 'ads', 'rent', 'buy'].flatMap((category) => availability?.[category] || []);
 }
 
 function ProviderMark({ provider, compact = false, offerLabel, showOffer = true, showName = true }) {
@@ -855,6 +855,49 @@ function AvailabilitySummary({ item, compact = false, logoOnly = false }) {
           showName={!logoOnly}
           showOffer={!logoOnly}
         />
+      ))}
+    </div>
+  );
+}
+
+function WatchOfferList({ item }) {
+  const availability = item?.disponibilite;
+  if (!availability?.verified) {
+    return <p className="cinema-watch-empty">Offre de visionnage à vérifier</p>;
+  }
+
+  const groups = [
+    { key: 'included', label: 'Abonnement', detail: 'Inclus avec votre abonnement', providers: availability.included || [] },
+    { key: 'free', label: 'Gratuit', detail: 'Disponible gratuitement', providers: availability.free || [] },
+    { key: 'ads', label: 'Avec publicité', detail: 'Disponible gratuitement avec pub', providers: availability.ads || [] },
+    { key: 'rent', label: 'Location', detail: 'Disponible à la location', providers: availability.rent || [] },
+    { key: 'buy', label: 'Achat', detail: 'Disponible à l’achat', providers: availability.buy || [] }
+  ].filter((group) => group.providers.length > 0);
+
+  if (groups.length === 0) {
+    return <p className="cinema-watch-empty">Aucune offre vérifiée en France</p>;
+  }
+
+  const rows = new Map();
+  groups.forEach((group) => {
+    group.providers.forEach((provider) => {
+      const name = normalizePlatformName(provider.name);
+      const key = name.toLowerCase();
+      if (!rows.has(key)) rows.set(key, { provider, name, label: group.label, detail: group.detail });
+    });
+  });
+
+  return (
+    <div className="cinema-watch-list">
+      {[...rows.values()].map((row) => (
+        <div key={row.name} className="cinema-watch-row">
+          <ProviderMark provider={row.provider} />
+          <div className="cinema-watch-row__text">
+            <span>{row.detail}</span>
+            <small>{row.label}</small>
+          </div>
+          <span className="cinema-watch-row__status">Disponible</span>
+        </div>
       ))}
     </div>
   );
@@ -1438,12 +1481,16 @@ export default function App() {
         included: toProviders(franceAvailability?.flatrate),
         free: toProviders(franceAvailability?.free),
         ads: toProviders(franceAvailability?.ads),
+        rent: toProviders(franceAvailability?.rent),
+        buy: toProviders(franceAvailability?.buy),
         link: franceAvailability?.link || null
       };
       const allProviders = [
         ...availability.included,
         ...availability.free,
-        ...availability.ads
+        ...availability.ads,
+        ...availability.rent,
+        ...availability.buy
       ];
       const mappedPlatforms = [...new Set(allProviders.map((provider) => normalizePlatformName(provider.name)))];
 
@@ -2612,19 +2659,19 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
               ]
             },
             {
-              key: 'availability',
-              title: 'Où souhaitez-vous le regarder ?',
-              subtitle: `Les disponibilités sont vérifiées en France. Vos abonnements : ${myPlatforms.length > 0 ? myPlatforms.join(', ') : 'aucun'}.`,
+              key: 'occasion',
+              title: 'Quelle ambiance de soirée ?',
+              subtitle: 'La dernière question rend la recommandation bien plus personnelle.',
               options: [
-                { value: 'my_platforms', emoji: '📺', label: 'Mes abonnements', desc: 'Avec les offres gratuites aussi' },
-                { value: 'ALL', emoji: '🌍', label: 'Toutes les offres', desc: 'Abonnement ou gratuit, sans location ni achat à l’unité' }
+                { value: 'christmas', emoji: '🎄', label: 'Ambiance Noël', desc: 'Chaleureux, familial et lumineux' },
+                { value: 'summer_friends', emoji: '☀️', label: 'Été entre potes', desc: 'Solaire, drôle et plein d’énergie' },
+                { value: 'family_cocoon', emoji: '🧸', label: 'Soirée famille', desc: 'Tendre, facile et rassurant' },
+                { value: 'couple', emoji: '🌙', label: 'Soirée à deux', desc: 'Romantique, intime ou émouvant' },
+                { value: 'action_night', emoji: '💥', label: 'Soirée action', desc: 'Vif, spectaculaire et intense' },
+                { value: 'rainy', emoji: '🌧️', label: 'Temps gris / cocooning', desc: 'Calme, contemplatif ou émouvant' }
               ]
             }
           ];
-          const QUICK_QUIZ_STEPS = QUIZ_STEPS.filter(({ key }) =>
-            ['format', 'mood', 'availability'].includes(key)
-          );
-
           const runTop5Query = async (answersToUse, pageNum = 1) => {
             setQuizLoading(true);
             setQuizCompleted(true);
@@ -2651,6 +2698,16 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
               if (answersToUse.energy === 'feelgood' && item.da?.doudou >= 4) bonus += 7;
               if (answersToUse.energy === 'human_drama' && item.da?.emotion >= 4) bonus += 7;
               if (item.tmdbVote && item.tmdbVote >= 7.5) bonus += 4;
+
+              const occasion = answersToUse.occasion;
+              const ambiance = String(item.ambiance || '').toLowerCase();
+              const titleText = String(item.titre || '').toLowerCase();
+              if (occasion === 'christmas' && (gStr.includes('famili') || gStr.includes('comédie') || ambiance.includes('doudou') || titleText.includes('noël'))) bonus += 12;
+              if (occasion === 'summer_friends' && (gStr.includes('comédie') || gStr.includes('aventure') || ambiance.includes('soleil'))) bonus += 12;
+              if (occasion === 'family_cocoon' && (gStr.includes('famil') || gStr.includes('animation') || ambiance.includes('doudou'))) bonus += 12;
+              if (occasion === 'couple' && (gStr.includes('romance') || gStr.includes('drame') || gStr.includes('émotion'))) bonus += 12;
+              if (occasion === 'action_night' && (gStr.includes('action') || gStr.includes('thriller') || gStr.includes('aventure'))) bonus += 12;
+              if (occasion === 'rainy' && (gStr.includes('drame') || gStr.includes('romance') || item.da?.rythme <= 3)) bonus += 10;
 
               return Math.min(99, Math.max(40, Math.round(bonus)));
             };
@@ -2827,7 +2884,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
           const handleSelectQuizOption = (stepKey, val) => {
             const nextAnswers = { ...quizAnswers, [stepKey]: val };
             setQuizAnswers(nextAnswers);
-            if (quizStep < QUICK_QUIZ_STEPS.length - 1) {
+            if (quizStep < QUIZ_STEPS.length - 1) {
               setQuizStep(quizStep + 1);
             } else {
               runTop5Query(nextAnswers, 1);
@@ -2858,8 +2915,8 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
             } catch {}
           };
 
-          const currentStepObj = QUICK_QUIZ_STEPS[quizStep];
-          const progressPct = Math.round(((quizStep + 1) / QUICK_QUIZ_STEPS.length) * 100);
+          const currentStepObj = QUIZ_STEPS[quizStep];
+          const progressPct = Math.round(((quizStep + 1) / QUIZ_STEPS.length) * 100);
 
           return (
             <div className="mx-auto max-w-4xl space-y-6">
@@ -2868,7 +2925,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                   <div className="flex items-center justify-between text-xs font-extrabold text-[#7A7167]">
                     <span className="inline-flex items-center gap-1.5 text-[#C85A32]">
                       <Compass className="h-4 w-4" />
-                      Choisir pour ce soir • {quizStep + 1}/{QUICK_QUIZ_STEPS.length}
+                      Choisir pour ce soir • {quizStep + 1}/{QUIZ_STEPS.length}
                     </span>
                     <span className="text-[#3D6B52]">Des idées adaptées à vos avis</span>
                   </div>
@@ -3732,11 +3789,11 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
 
               <div className="cinema-detail-modal__offers rounded-lg border border-white/10 bg-white/5 p-4">
                 <div>
-                  <span className="block text-[11px] font-black uppercase tracking-wider text-[#7A7167]">
-                    Disponible en France sans achat à l’unité
+                  <span className="cinema-watch-heading">
+                    Où regarder
                   </span>
-                  <div className="mt-2">
-                    <AvailabilitySummary item={selectedItem} />
+                  <div className="mt-3">
+                    <WatchOfferList item={selectedItem} />
                   </div>
                 </div>
               </div>
