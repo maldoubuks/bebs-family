@@ -2125,6 +2125,45 @@ export default function App() {
     return unskipped[0] || null;
   }, [swipeQueue, skippedIds]);
 
+  const handleMarkNotSeen = async () => {
+    if (!currentSwipeCard) return;
+    const item = currentSwipeCard;
+    let updates;
+
+    if (voterMode === 'both') {
+      updates = { statut: 'pas_vu', noteMalo: null, noteMomo: null, commentaire: item.commentaire || '' };
+    } else if (voterMode === 'malo') {
+      updates = {
+        statut: item.noteMomo ? 'vu' : 'pas_vu',
+        noteMalo: null
+      };
+    } else {
+      updates = {
+        statut: item.noteMalo ? 'vu' : 'pas_vu',
+        noteMomo: null
+      };
+    }
+
+    setCatalog((prev) => {
+      const next = prev.map((entry) => (entry.id === item.id ? { ...entry, ...updates } : entry));
+      saveCatalogBackup(next);
+      return next;
+    });
+
+    try {
+      if (user && !offlineMode) {
+        await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family', item.id), updates);
+      }
+      setSkippedIds((prev) => [...prev, item.id]);
+      setSwipeStep('ask');
+      notify(`« ${item.titre} » marqué pas encore vu.`);
+    } catch (err) {
+      console.error('Unable to mark film as not seen:', err);
+      setCatalog((prev) => prev.map((entry) => (entry.id === item.id ? item : entry)));
+      notify('Impossible d’enregistrer « pas encore vu ». Réessaie.');
+    }
+  };
+
   const handleSwipeRate = async (reactionId) => {
     if (!currentSwipeCard) return;
     const item = currentSwipeCard;
@@ -3694,9 +3733,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                     {swipeStep === 'ask' ? (
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <button
-                          onClick={() => {
-                            setSkippedIds((prev) => [...prev, currentSwipeCard.id]);
-                          }}
+                          onClick={handleMarkNotSeen}
                           className="flex items-center justify-center gap-2 rounded-2xl border border-[#E8DFD3] bg-[#FAF6F0] px-5 py-4 text-sm font-extrabold text-[#2B2620] transition hover:border-[#C85A32]"
                         >
                           <ArrowRight className="h-5 w-5 text-[#7A7167]" />
