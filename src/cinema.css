@@ -182,12 +182,15 @@ body {
 
 .cinema-card {
   position: relative;
-  transform-origin: center;
-  transition: transform 220ms ease;
+  height: 100%;
+  overflow: visible;
+  transform: none;
+  transition: none;
 }
 
 .cinema-card__poster {
   position: relative;
+  overscroll-behavior: contain;
 }
 
 .cinema-card__hover-panel {
@@ -274,7 +277,12 @@ body {
 
 .cinema-card.is-visible:hover {
   z-index: 5;
-  transform: scale(1.035);
+}
+
+.cinema-card__hover-panel {
+  height: 62%;
+  max-height: 62%;
+  overflow: hidden;
 }
 
 .cinema-platform-filters {

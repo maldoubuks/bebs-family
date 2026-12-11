@@ -57,6 +57,60 @@ import {
 // 1. CONFIGURATION FIREBASE & CLÉ API TMDB OFFICIELLE BEBS FAMILY
 // ============================================================================
 const DEFAULT_TMDB_API_KEY = '6774bdb74b5ab7f8c7106566902e9dcf';
+const ALLOCINE_PARTNER = 'QUNXZWItQWxsb0Npbuk';
+const allocineLookupCache = new Map();
+
+async function fetchAllocineRating(title, year, mediaType) {
+  const cacheKey = `${mediaType}:${title}:${year}`;
+  if (allocineLookupCache.has(cacheKey)) return allocineLookupCache.get(cacheKey);
+
+  const pending = (async () => {
+    try {
+      const filter = mediaType === 'tv' ? 'tvseries' : 'movie';
+      const searchUrl = `https://api.allocine.fr/rest/v3/search?partner=${encodeURIComponent(ALLOCINE_PARTNER)}&q=${encodeURIComponent(title)}&filter=${filter}&count=5&page=1&format=json&striptags=synopsis,synopsisshort`;
+      const searchResponse = await fetch(searchUrl);
+      if (!searchResponse.ok) return null;
+      const searchData = await searchResponse.json();
+      const feed = searchData?.feed || {};
+      const results = feed[filter] || feed.movie || feed.tvseries || [];
+      if (!Array.isArray(results) || results.length === 0) return null;
+
+      const matching = results.find((result) => {
+        const resultYear = Number(result.productionYear || result.year || result.release?.releaseDate?.slice(0, 4) || 0);
+        return !year || !resultYear || resultYear === year;
+      }) || results[0];
+
+      const code = matching.code;
+      if (!code) return null;
+
+      const endpoint = mediaType === 'tv' ? 'tvseries' : 'movie';
+      const detailUrl = `https://api.allocine.fr/rest/v3/${endpoint}?partner=${encodeURIComponent(ALLOCINE_PARTNER)}&code=${encodeURIComponent(code)}&profile=medium&format=json&striptags=synopsis,synopsisshort`;
+      const detailResponse = await fetch(detailUrl);
+      if (!detailResponse.ok) return null;
+      const detailData = await detailResponse.json();
+      const detail = detailData?.[endpoint] || detailData?.movie || detailData?.tvseries || null;
+      if (!detail) return null;
+
+      const statistics = detail.statistics || detail.movie?.statistics || detail.tvseries?.statistics || {};
+      const pressValue = Number(statistics.pressRating);
+      const userValue = Number(statistics.userRating);
+      const userCount = Number(statistics.userRatingCount || statistics.userReviewCount || statistics.ratingCount || 0);
+
+      return {
+        allocineCode: code,
+        allocinePressRating: Number.isFinite(pressValue) && pressValue > 0 ? Number(pressValue.toFixed(1)) : null,
+        allocineRating: Number.isFinite(userValue) && userValue > 0 ? Number(userValue.toFixed(1)) : null,
+        allocineVoteCount: userCount > 0 ? userCount : null,
+        allocineSource: 'allocine',
+      };
+    } catch {
+      return null;
+    }
+  })();
+
+  allocineLookupCache.set(cacheKey, pending);
+  return pending;
+}
 
 const firebaseConfig = {
   apiKey: "AIzaSyCmJe0jOBaAUD0xoJFilXcDGVCW9mi81WA",
@@ -1533,6 +1587,8 @@ export default function App() {
         da = { rythme: 4, emotion: 4, humour: 4, doudou: 5 };
       }
 
+      const allocine = await fetchAllocineRating(titre, annee, mediaType);
+
       return {
         tmdbId: d.id,
         tmdbMediaType: mediaType,
@@ -1554,6 +1610,7 @@ export default function App() {
         tmdbVote,
         tmdbVoteCount,
         tmdbSeasons: (d.seasons || []).filter((season) => season.season_number > 0),
+        ...(allocine || {}),
         trailerYoutubeKey,
         da
       };
