@@ -1210,6 +1210,7 @@ export default function App() {
   // Onglet 2 : Explorer & Catalogue
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL' | 'pas_vu' | 'vu' | 'coups_de_coeur'
+  const [catalogTypeFilter, setCatalogTypeFilter] = useState('ALL'); // 'ALL' | 'Film' | 'Série'
   const [availabilityFilter, setAvailabilityFilter] = useState('available');
   const [platformFilters, setPlatformFilters] = useState([]);
   const [sortBy, setSortBy] = useState('unseen'); // 'match' | 'unseen' | 'popularity'
@@ -2017,6 +2018,7 @@ export default function App() {
     const base = applyGlobalFilters(enrichedCatalog);
     return base
       .filter((item) => {
+        if (catalogTypeFilter !== 'ALL' && item.type !== catalogTypeFilter) return false;
         if (statusFilter === 'pas_vu' && item.statut !== 'pas_vu') return false;
         if (statusFilter === 'vu' && item.statut !== 'vu') return false;
         if (statusFilter === 'coups_de_coeur') {
@@ -2048,7 +2050,7 @@ export default function App() {
         }
         return b.scores.matchTotal - a.scores.matchTotal;
       });
-  }, [enrichedCatalog, onlyMyPlatforms, myPlatforms, excludedTags, statusFilter, availabilityFilter, platformFilters, searchQuery, sortBy]);
+  }, [enrichedCatalog, onlyMyPlatforms, myPlatforms, excludedTags, statusFilter, catalogTypeFilter, availabilityFilter, platformFilters, searchQuery, sortBy]);
 
   const availablePlatformOptions = useMemo(() => {
     const providers = new Map();
@@ -2503,10 +2505,17 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                       setNavSection(tab.id);
                       if (tab.id === 'series') {
                         setStatusFilter('ALL');
+                        setCatalogTypeFilter('Série');
+                        setSearchQuery('');
+                        setActiveTab('catalogue');
+                      } else if (tab.id === 'catalogue') {
+                        setStatusFilter('ALL');
+                        setCatalogTypeFilter('Film');
                         setSearchQuery('');
                         setActiveTab('catalogue');
                       } else if (tab.id === 'maListe') {
                         setStatusFilter('pas_vu');
+                        setCatalogTypeFilter('ALL');
                         setActiveTab('catalogue');
                       } else {
                         setActiveTab(tab.id);
@@ -2534,6 +2543,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                 type="button"
                 onClick={() => {
                   setNavSection('catalogue');
+                  setCatalogTypeFilter('ALL');
                   setActiveTab('catalogue');
                   window.setTimeout(() => {
                     document.querySelector('[placeholder="Rechercher un film, une série ou un acteur..."]')?.focus();
@@ -3382,7 +3392,9 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                     onChange={(e) => setStatusFilter(e.target.value)}
                     className="w-full rounded-xl border border-white/10 bg-[#202020] px-3.5 py-3 text-sm font-bold text-white focus:border-[#E50914] focus:outline-none"
                   >
-                    <option value="ALL">Tous les films</option>
+                    <option value="ALL">
+                      {catalogTypeFilter === 'Série' ? 'Toutes les séries' : catalogTypeFilter === 'Film' ? 'Tous les films' : 'Tous les films & séries'}
+                    </option>
                     <option value="pas_vu">À voir ({eligibleCatalog.length - profileEngine.watchedCount})</option>
                     <option value="vu">Déjà vus ({profileEngine.watchedCount})</option>
                     <option value="coups_de_coeur">Nos préférés</option>
@@ -3517,7 +3529,13 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
             {/* GRILLE DU CATALOGUE */}
             <div className="flex items-end justify-between gap-3">
               <h2 className="text-lg font-black text-white">
-                {availabilityFilter === 'available' ? 'Disponibles sans achat à l’unité' : 'Catalogue'}
+                {catalogTypeFilter === 'Série'
+                  ? 'Séries disponibles'
+                  : catalogTypeFilter === 'Film'
+                    ? 'Films disponibles'
+                    : availabilityFilter === 'available'
+                      ? 'Disponibles sans achat à l’unité'
+                      : 'Catalogue'}
               </h2>
               <span className="text-xs font-bold text-white/55">{catalogueList.length} titres</span>
             </div>
