@@ -905,11 +905,11 @@ textarea {
 }
 
 @media (max-width: 900px) {
-  .cinema-header__inner {
+  .cinema-header .cinema-header__inner {
     padding: 0.55rem 0.75rem;
   }
 
-  .cinema-header__bar {
+  .cinema-header .cinema-header__bar {
     display: grid;
     grid-template-areas:
       'brand actions'
@@ -928,7 +928,7 @@ textarea {
     font-size: 1.65rem;
   }
 
-  .cinema-header__nav {
+  .cinema-header .cinema-header__nav {
     grid-area: nav;
     width: 100%;
     max-width: 100%;
@@ -938,7 +938,7 @@ textarea {
     scroll-padding-inline: 0.25rem;
   }
 
-  .cinema-header__actions {
+  .cinema-header .cinema-header__actions {
     grid-area: actions;
     justify-self: end;
     gap: 0;
