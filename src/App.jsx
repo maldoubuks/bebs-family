@@ -51,13 +51,14 @@ import {
 // ============================================================================
 const DEFAULT_TMDB_API_KEY = '6774bdb74b5ab7f8c7106566902e9dcf';
 
-const firebaseConfig = typeof __firebase_config !== 'undefined'
-  ? JSON.parse(__firebase_config)
-  : {
-      apiKey: 'demo-key',
-      authDomain: 'demo.firebaseapp.com',
-      projectId: 'demo-project'
-    };
+const firebaseConfig = {
+  apiKey: "AIzaSyCmJe0jOBaAUD0xoJFilXcDGVCW9mi81WA",
+  authDomain: "bebs-cine-family.firebaseapp.com",
+  projectId: "bebs-cine-family",
+  storageBucket: "bebs-cine-family.firebasestorage.app",
+  messagingSenderId: "140246230727",
+  appId: "1:140246230727:web:4cdd519785f2e672c5c0e2"
+};
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
