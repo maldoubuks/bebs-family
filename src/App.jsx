@@ -96,6 +96,25 @@ const STREAMING_PLATFORMS = [
   { id: 'Paramount+', short: 'P+', bg: 'bg-[#0064FF]', text: 'text-white', tmdbId: 531 }
 ];
 
+const DEFAULT_MY_PLATFORMS = ['Disney+', 'Prime Video', 'Canal+', 'Netflix', 'Apple TV+', 'Ciné+ OCS'];
+const MY_PLATFORMS_PREF_VERSION = 2;
+
+function getInitialMyPlatforms() {
+  try {
+    const saved = localStorage.getItem('bebs_family_platforms');
+    const version = Number(localStorage.getItem('bebs_family_platforms_version')) || 0;
+    if (version < MY_PLATFORMS_PREF_VERSION) {
+      localStorage.setItem('bebs_family_platforms', JSON.stringify(DEFAULT_MY_PLATFORMS));
+      localStorage.setItem('bebs_family_platforms_version', String(MY_PLATFORMS_PREF_VERSION));
+      return DEFAULT_MY_PLATFORMS;
+    }
+    const parsed = saved ? JSON.parse(saved) : DEFAULT_MY_PLATFORMS;
+    return Array.isArray(parsed) ? parsed.filter((platform) => DEFAULT_MY_PLATFORMS.includes(platform)) : DEFAULT_MY_PLATFORMS;
+  } catch {
+    return DEFAULT_MY_PLATFORMS;
+  }
+}
+
 const TMDB_GENRE_NAMES = {
   12: 'Aventure',
   14: 'Fantastique',
@@ -1031,15 +1050,8 @@ export default function App() {
   const [isMassImportingTmdb, setIsMassImportingTmdb] = useState(false);
 
   // Barre "MES PLATEFORMES"
-  const [myPlatforms, setMyPlatforms] = useState(() => {
-    try {
-      const saved = localStorage.getItem('bebs_family_platforms');
-      return saved ? JSON.parse(saved) : ['Netflix', 'Prime Video', 'Disney+', 'Canal+'];
-    } catch {
-      return ['Netflix', 'Prime Video', 'Disney+', 'Canal+'];
-    }
-  });
-  const [onlyMyPlatforms, setOnlyMyPlatforms] = useState(false);
+  const [myPlatforms, setMyPlatforms] = useState(getInitialMyPlatforms);
+  const [onlyMyPlatforms, setOnlyMyPlatforms] = useState(true);
 
   // Barre "EXCLURE CE QUI NOUS SAOULE CE SOIR"
   const [excludedTags, setExcludedTags] = useState(() => {
@@ -1174,10 +1186,21 @@ export default function App() {
             } catch {}
           }
           if (Array.isArray(data.myPlatforms)) {
-            setMyPlatforms(data.myPlatforms);
+            const isMigrated = Number(data.myPlatformsVersion) >= MY_PLATFORMS_PREF_VERSION;
+            const platforms = isMigrated
+              ? data.myPlatforms.filter((platform) => DEFAULT_MY_PLATFORMS.includes(platform))
+              : DEFAULT_MY_PLATFORMS;
+            setMyPlatforms(platforms);
             try {
-              localStorage.setItem('bebs_family_platforms', JSON.stringify(data.myPlatforms));
+              localStorage.setItem('bebs_family_platforms', JSON.stringify(platforms));
+              localStorage.setItem('bebs_family_platforms_version', String(MY_PLATFORMS_PREF_VERSION));
             } catch {}
+            if (!isMigrated) {
+              setDoc(prefsDocRef, {
+                myPlatforms: DEFAULT_MY_PLATFORMS,
+                myPlatformsVersion: MY_PLATFORMS_PREF_VERSION
+              }, { merge: true }).catch(() => {});
+            }
           }
           if (Array.isArray(data.excludedTags)) {
             setExcludedTags(data.excludedTags);
@@ -1248,9 +1271,12 @@ export default function App() {
   const syncPrefs = async (updates) => {
     if (user && !offlineMode) {
       try {
+        const versionedUpdates = Array.isArray(updates.myPlatforms)
+          ? { ...updates, myPlatformsVersion: MY_PLATFORMS_PREF_VERSION }
+          : updates;
         await setDoc(
           doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family-prefs', 'shared'),
-          updates,
+          versionedUpdates,
           { merge: true }
         );
       } catch {}
@@ -1298,9 +1324,8 @@ export default function App() {
   const applyGlobalFilters = (list) => {
     return list.filter((item) => {
       if (onlyMyPlatforms && myPlatforms.length > 0) {
-        const itemPlats = item.plateformes || [];
-        const hasMatch = itemPlats.some((p) =>
-          myPlatforms.some((mp) => mp.toLowerCase() === p.toLowerCase())
+        const hasMatch = getAvailabilityProviders(item).some((provider) =>
+          myPlatforms.some((platform) => normalizePlatformName(provider.name).toLowerCase() === platform.toLowerCase())
         );
         if (!hasMatch) return false;
       }
@@ -1657,7 +1682,10 @@ export default function App() {
           .slice(0, 6);
         const enrichedResults = await Promise.all(candidates.map(async (result) => {
           const full = await fetchFullTmdbItem(result.id, result.media_type, tmdbApiKey);
-          return full && hasNoCostOffer(full) ? { ...result, ...full } : null;
+          const matchesMyPlatforms = full && getAvailabilityProviders(full).some((provider) =>
+            myPlatforms.includes(normalizePlatformName(provider.name))
+          );
+          return full && hasNoCostOffer(full) && matchesMyPlatforms ? { ...result, ...full } : null;
         }));
         setTmdbSearchResults(enrichedResults.filter(Boolean));
       } catch {}
@@ -1665,7 +1693,7 @@ export default function App() {
     }, 350);
 
     return () => clearTimeout(timer);
-  }, [searchQuery, tmdbApiKey, activeTab]);
+  }, [searchQuery, tmdbApiKey, activeTab, myPlatforms]);
 
   const handleImportSingleTmdb = async (rawResult, markWatched = false) => {
     setImportingId(rawResult.id);
@@ -1835,35 +1863,31 @@ export default function App() {
     const providers = new Map();
     enrichedCatalog.filter(hasNoCostOffer).forEach((item) => {
       getAvailabilityProviders(item).forEach((provider) => {
-        const key = normalizePlatformName(provider.name).toLowerCase();
+        const platformName = normalizePlatformName(provider.name);
+        if (!myPlatforms.includes(platformName)) return;
+        const key = platformName.toLowerCase();
         if (!providers.has(key)) providers.set(key, provider);
       });
     });
     return [...providers.values()];
-  }, [enrichedCatalog]);
+  }, [enrichedCatalog, myPlatforms]);
 
   const homepageRails = useMemo(() => {
-    const availableCatalog = enrichedCatalog.filter(hasNoCostOffer);
+    const availableCatalog = enrichedCatalog
+      .filter(hasNoCostOffer)
+      .filter((item) => getAvailabilityProviders(item).some((provider) =>
+        myPlatforms.includes(normalizePlatformName(provider.name))
+      ));
     const unseen = availableCatalog.filter((item) => item.statut !== 'vu');
-    const sortedByMatch = (items) => [...items].sort(
-      (a, b) => b.scores.matchTotal - a.scores.matchTotal
-    );
-    const genreMatch = (keywords) =>
-      unseen.filter((item) =>
-        (item.genres || []).some((genre) =>
-          keywords.some((keyword) => genre.toLowerCase().includes(keyword))
-        )
-      );
+    const sortedByMatch = (items) => [...items]
+      .sort((a, b) => b.scores.matchTotal - a.scores.matchTotal)
+      .slice(0, 8);
 
     return [
       { title: 'À découvrir', items: sortedByMatch(unseen) },
-      { title: 'Comédies', items: sortedByMatch(genreMatch(['comédie', 'comedy'])) },
-      { title: 'Histoires et émotions', items: sortedByMatch(genreMatch(['drame', 'romance', 'émotion'])) },
-      { title: 'Suspense et enquêtes', items: sortedByMatch(genreMatch(['thriller', 'crime', 'mystère', 'action'])) },
-      { title: 'Aventure et imaginaire', items: sortedByMatch(genreMatch(['aventure', 'science-fiction', 'fantastique', 'animation'])) },
       { title: 'Déjà vus', items: sortedByMatch(availableCatalog.filter((item) => item.statut === 'vu')) }
     ].filter((section) => section.items.length > 0);
-  }, [enrichedCatalog]);
+  }, [enrichedCatalog, myPlatforms]);
 
   const featuredItem = homepageRails[0]?.items[0] || enrichedCatalog[0] || null;
 
@@ -2352,7 +2376,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                 <span className="mr-1 text-[10px] font-black uppercase tracking-wider text-[#7A7167]">
                   MES PLATEFORMES :
                 </span>
-                {STREAMING_PLATFORMS.map((plat) => {
+                {STREAMING_PLATFORMS.filter((platform) => DEFAULT_MY_PLATFORMS.includes(platform.id)).map((plat) => {
                   const active = myPlatforms.includes(plat.id);
                   return (
                     <button
@@ -3582,11 +3606,12 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
       {/* MODALE 1 : FICHE DÉTAILLÉE IMMERSIVE STYLE CINÉFAMILLE                 */}
       {/* ====================================================================== */}
       {selectedItem && (
-        <div className="cinema-detail-modal fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/75 p-3 backdrop-blur-sm sm:p-6">
-          <div className="cinema-detail-modal__panel relative my-auto w-full max-w-3xl overflow-hidden rounded-xl border border-white/10 bg-[#151515] text-white shadow-2xl">
+        <div className="cinema-detail-modal fixed inset-0 z-50 flex min-h-full items-start justify-center overflow-y-auto overscroll-contain bg-black/75 p-3 backdrop-blur-sm sm:p-6">
+          <div className="cinema-detail-modal__panel relative my-0 w-full max-w-3xl overflow-hidden rounded-xl border border-white/10 bg-[#151515] text-white shadow-2xl sm:my-8">
             <button
               onClick={() => setSelectedItem(null)}
-              className="absolute right-4 top-4 z-20 flex h-9 w-9 items-center justify-center rounded-full bg-white/90 text-[#2B2620] shadow-md transition hover:bg-[#C85A32] hover:text-white"
+              aria-label="Fermer la fiche"
+              className="cinema-detail-modal__close fixed right-4 top-4 z-50 flex h-11 w-11 items-center justify-center rounded-full bg-white/90 text-[#2B2620] shadow-md transition hover:bg-[#E50914] hover:text-white"
             >
               <X className="h-5 w-5" />
             </button>
@@ -3654,7 +3679,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
               </div>
             )}
 
-            <div className="cinema-detail-modal__content max-h-[65vh] space-y-5 overflow-y-auto p-5 sm:p-6">
+            <div className="cinema-detail-modal__content space-y-5 p-5 sm:p-6">
               {isEnrichingModal && (
                 <div className="flex items-center gap-2 text-xs font-bold text-[#3D6B52]">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />

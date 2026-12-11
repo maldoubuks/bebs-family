@@ -126,6 +126,19 @@ body {
   color: #f5f5f5;
 }
 
+.cinema-detail-modal {
+  overscroll-behavior: contain;
+}
+
+.cinema-detail-modal__content {
+  max-height: none;
+  overflow: visible;
+}
+
+.cinema-detail-modal__close {
+  position: fixed;
+}
+
 .cinema-detail-modal__panel [class~="bg-white"],
 .cinema-detail-modal__panel [class*="bg-white/"],
 .cinema-detail-modal__panel [class*="bg-[#FAF6F0]"],
