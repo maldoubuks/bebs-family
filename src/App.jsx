@@ -1058,6 +1058,9 @@ function CinemaRail({ title, items, onSelect, dark = false }) {
                   </span>
                   <span className="cinema-card__hover-title">{item.titre}</span>
                   <span className="cinema-card__hover-meta">{item.type} · {item.annee} · {item.duree}</span>
+                  {item.tmdbVote && (
+                    <span className="cinema-card__hover-rating"><Star className="h-3 w-3 fill-amber-400 text-amber-400" /> {(item.tmdbVote / 2).toFixed(1)}/5</span>
+                  )}
                   <span className="cinema-card__hover-info">Épisodes et infos</span>
                 </span>
             </button>
@@ -1174,6 +1177,7 @@ export default function App() {
   const [showTrailer, setShowTrailer] = useState(false);
   const [isEnrichingModal, setIsEnrichingModal] = useState(false);
   const [episodeRows, setEpisodeRows] = useState([]);
+  const [similarItems, setSimilarItems] = useState([]);
   const [episodeLoading, setEpisodeLoading] = useState(false);
 
   // Export ZIP / JSON
@@ -1814,6 +1818,7 @@ export default function App() {
     setDetailComment(item.commentaire || '');
     setShowTrailer(false);
     setEpisodeRows([]);
+    setSimilarItems([]);
 
     if (!tmdbApiKey || !shouldRefresh) return;
     setIsEnrichingModal(true);
@@ -1844,6 +1849,32 @@ export default function App() {
             commentaire: item.commentaire
           };
           setSelectedItem(merged);
+
+          fetch(`https://api.themoviedb.org/3/${mediaType}/${tmdbId}/similar?api_key=${encodeURIComponent(tmdbApiKey)}&language=fr-FR&page=1`)
+            .then((response) => response.ok ? response.json() : null)
+            .then((data) => {
+              const candidates = (data?.results || [])
+                .filter((candidate) => Number(candidate.release_date?.slice(0, 4) || candidate.first_air_date?.slice(0, 4) || 0) >= MINIMUM_RELEASE_YEAR)
+                .filter((candidate) => Number(candidate.vote_average) >= MINIMUM_TMDB_RATING)
+                .slice(0, 10);
+              setSimilarItems(candidates.map((candidate) => ({
+                id: `tmdb-${mediaType}-${candidate.id}`,
+                tmdbId: candidate.id,
+                tmdbMediaType: mediaType,
+                titre: mediaType === 'movie' ? candidate.title : candidate.name,
+                type: mediaType === 'movie' ? 'Film' : 'Série',
+                annee: Number((candidate.release_date || candidate.first_air_date || '').slice(0, 4)) || null,
+                duree: mediaType === 'movie' ? 'Film' : 'Série',
+                posterUrl: candidate.poster_path ? `https://image.tmdb.org/t/p/w500${candidate.poster_path}` : null,
+                backdropUrl: candidate.backdrop_path ? `https://image.tmdb.org/t/p/w1280${candidate.backdrop_path}` : null,
+                tmdbVote: Number(candidate.vote_average) || null,
+                tmdbVoteCount: Number(candidate.vote_count) || null,
+                genres: [],
+                disponibilite: { verified: false, included: [], free: [], ads: [], rent: [], buy: [] },
+                statut: 'pas_vu'
+              })));
+            })
+            .catch(() => setSimilarItems([]));
 
           if (mediaType === 'tv' && tmdbId) {
             setEpisodeLoading(true);
@@ -3768,7 +3799,12 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
       {/* MODALE 1 : FICHE DÉTAILLÉE IMMERSIVE STYLE CINÉFAMILLE                 */}
       {/* ====================================================================== */}
       {selectedItem && (
-        <div className="cinema-detail-modal fixed inset-0 z-50 flex min-h-full items-start justify-center overflow-y-auto overscroll-contain bg-black/75 p-3 backdrop-blur-sm sm:p-6">
+        <div
+          className="cinema-detail-modal fixed inset-0 z-50 flex min-h-full items-start justify-center overflow-y-auto overscroll-contain bg-black/75 p-3 backdrop-blur-sm sm:p-6"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setSelectedItem(null);
+          }}
+        >
           <div className="cinema-detail-modal__panel relative my-0 w-full max-w-3xl overflow-hidden rounded-xl border border-white/10 bg-[#151515] text-white shadow-2xl sm:my-8">
             <button
               onClick={() => setSelectedItem(null)}
@@ -3813,12 +3849,14 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                       <span>{selectedItem.annee}</span>
                       <span>•</span>
                       <span>{selectedItem.duree}</span>
-                      {selectedItem.tmdbVote && (
+                      {(selectedItem.allocineRating || selectedItem.tmdbVote) && (
                         <>
                           <span>•</span>
                           <span className="inline-flex items-center gap-1">
                             <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-                            {selectedItem.tmdbVote}/10 par les spectateurs
+                            {selectedItem.allocineRating
+                              ? `${selectedItem.allocineRating}/5 Allociné`
+                              : `${(selectedItem.tmdbVote / 2).toFixed(1)}/5 TMDB`}
                           </span>
                         </>
                       )}
@@ -3865,6 +3903,33 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                 </div>
               </div>
 
+              {similarItems.length > 0 && (
+                <section className="cinema-similar">
+                  <div className="flex items-end justify-between gap-3">
+                    <h3>Dans le même esprit</h3>
+                    <span>10 titres maximum</span>
+                  </div>
+                  <div className="cinema-similar__rail">
+                    {similarItems.map((similar) => (
+                      <button
+                        key={similar.id}
+                        type="button"
+                        onClick={() => openDetailModal(similar)}
+                        className="cinema-similar__card"
+                      >
+                        {similar.posterUrl ? (
+                          <img src={similar.posterUrl} alt={similar.titre} loading="lazy" />
+                        ) : (
+                          <span>{similar.titre}</span>
+                        )}
+                        <strong>{similar.titre}</strong>
+                        {similar.tmdbVote && <small><Star className="h-3 w-3 fill-amber-400 text-amber-400" /> {(similar.tmdbVote / 2).toFixed(1)}/5</small>}
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
+
               {selectedItem.type === 'Série' && (
                 <div className="cinema-episodes">
                   <div className="flex items-end justify-between gap-3">
@@ -3895,6 +3960,22 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                   )}
                 </div>
               )}
+
+              <div className="cinema-rating-detail">
+                <span>Note des spectateurs</span>
+                <strong>
+                  {selectedItem.allocineRating
+                    ? `${selectedItem.allocineRating}/5`
+                    : selectedItem.tmdbVote
+                      ? `${(selectedItem.tmdbVote / 2).toFixed(1)}/5`
+                      : 'Non renseignée'}
+                </strong>
+                <small>
+                  {selectedItem.allocineRating
+                    ? `${selectedItem.allocineVoteCount ? selectedItem.allocineVoteCount.toLocaleString('fr-FR') + ' notes' : 'Note Allociné'}`
+                    : `${selectedItem.tmdbVoteCount ? selectedItem.tmdbVoteCount.toLocaleString('fr-FR') + ' avis TMDB' : 'Données TMDB'}`}
+                </small>
+              </div>
 
               <div className="cinema-detail-modal__offers rounded-lg border border-white/10 bg-white/5 p-4">
                 <div>
