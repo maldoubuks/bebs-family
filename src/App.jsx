@@ -2919,7 +2919,7 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
         {/* ONGLET 1 : QUIZ DU SOIR (3 CHOIX -> TOP 5 TMDB) */}
         {/* ==================================================================== */}
         {activeTab === 'quiz' && (() => {
-          const QUIZ_STEPS = [
+          const ALL_QUIZ_STEPS = [
             {
               key: 'format',
               title: 'Quel format préférez-vous ?',
@@ -3004,6 +3004,15 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                 { value: 'rainy', emoji: '🌧️', label: 'Temps gris / cocooning', desc: 'Calme, contemplatif ou émouvant' }
               ]
             }
+          ];
+
+          // Les 3 questions qui comptent le plus viennent d'abord : les résultats
+          // sont proposés dès la 3e, les autres servent à affiner.
+          const QUICK_STEP_KEYS = ['format', 'mood', 'duration'];
+          const QUICK_STEP_COUNT = QUICK_STEP_KEYS.length;
+          const QUIZ_STEPS = [
+            ...QUICK_STEP_KEYS.map((key) => ALL_QUIZ_STEPS.find((step) => step.key === key)),
+            ...ALL_QUIZ_STEPS.filter((step) => !QUICK_STEP_KEYS.includes(step.key))
           ];
           const runTop5Query = async (answersToUse, pageNum = 1) => {
             setQuizLoading(true);
@@ -3283,7 +3292,11 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
           };
 
           const currentStepObj = QUIZ_STEPS[quizStep];
-          const progressPct = Math.round(((quizStep + 1) / QUIZ_STEPS.length) * 100);
+          const progressPct = quizStep < QUICK_STEP_COUNT
+            ? Math.round(((quizStep + 1) / QUICK_STEP_COUNT) * 100)
+            : Math.round(((quizStep + 1 - QUICK_STEP_COUNT) / (QUIZ_STEPS.length - QUICK_STEP_COUNT)) * 100);
+          const canShowResults = quizStep >= QUICK_STEP_COUNT - 1;
+          const isLastQuizStep = quizStep === QUIZ_STEPS.length - 1;
 
           return (
             <div className="mx-auto max-w-4xl space-y-6">
@@ -3292,7 +3305,9 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                   <div className="flex items-center justify-between text-xs font-extrabold text-[#7A7167]">
                     <span className="inline-flex items-center gap-1.5 text-[#C85A32]">
                       <Compass className="h-4 w-4" />
-                      Choisir pour ce soir • {quizStep + 1}/{QUIZ_STEPS.length}
+                      {quizStep < QUICK_STEP_COUNT
+                        ? `Choisir pour ce soir • ${quizStep + 1}/${QUICK_STEP_COUNT}`
+                        : `Affiner • ${quizStep + 1 - QUICK_STEP_COUNT}/${QUIZ_STEPS.length - QUICK_STEP_COUNT}`}
                     </span>
                     <span className="text-[#3D6B52]">Des idées adaptées à vos avis</span>
                   </div>
@@ -3347,20 +3362,31 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                         onClick={() => {
                           const skipped = { ...quizAnswers, [currentStepObj.key]: [] };
                           setQuizAnswers(skipped);
-                          if (quizStep < QUIZ_STEPS.length - 1) setQuizStep((step) => step + 1);
-                          else runTop5Query(skipped, 1);
+                          if (canShowResults) runTop5Query(skipped, 1);
+                          else setQuizStep((step) => step + 1);
                         }}
                         className="rounded-xl border border-[#E8DFD3] px-3.5 py-2 text-xs font-bold text-[#7A7167] transition hover:border-[#C85A32] hover:text-[#C85A32]"
                       >
                         Peu importe, passer
                       </button>
-                      <button
-                        type="button"
-                        onClick={handleNextQuizStep}
-                        className="rounded-xl bg-[#C85A32] px-5 py-2.5 text-xs font-extrabold text-white shadow-md hover:bg-[#b24d29]"
-                      >
-                        {quizStep === QUIZ_STEPS.length - 1 ? 'Voir les résultats' : 'Suivant'}
-                      </button>
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        {canShowResults && !isLastQuizStep && (
+                          <button
+                            type="button"
+                            onClick={() => setQuizStep((step) => step + 1)}
+                            className="rounded-xl border border-[#E8DFD3] px-4 py-2.5 text-xs font-extrabold text-[#2B2620] hover:border-[#C85A32]"
+                          >
+                            Affiner encore
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={canShowResults ? () => runTop5Query(quizAnswers, 1) : handleNextQuizStep}
+                          className="rounded-xl bg-[#C85A32] px-5 py-2.5 text-xs font-extrabold text-white shadow-md hover:bg-[#b24d29]"
+                        >
+                          {canShowResults ? 'Voir les résultats' : 'Suivant'}
+                        </button>
+                      </div>
                     </div>
                   </div>
 
@@ -3388,6 +3414,17 @@ Application cinéma sur mesure pour **Malo & Momo**, connectée à l'API officie
                     </div>
 
                     <div className="flex flex-wrap gap-2">
+                      {quizStep < QUIZ_STEPS.length - 1 && (
+                        <button
+                          onClick={() => {
+                            setQuizCompleted(false);
+                            setQuizStep((step) => Math.max(QUICK_STEP_COUNT, step + 1));
+                          }}
+                          className="rounded-xl bg-[#C85A32] px-3.5 py-2 text-xs font-extrabold text-white hover:bg-[#b24d29]"
+                        >
+                          Affiner ({QUIZ_STEPS.length - Math.max(QUICK_STEP_COUNT, quizStep + 1)} questions)
+                        </button>
+                      )}
                       <button
                         onClick={() => {
                           setQuizCompleted(false);
