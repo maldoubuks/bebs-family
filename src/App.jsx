@@ -1728,91 +1728,100 @@ export default function App() {
     setImportProgress({ done: 0, total: 0 });
     notify('Recherche de nouveaux films et séries...');
     try {
-      const pagesPerType = Math.min(10, Math.max(1, Math.ceil(quantity / 20)));
-      const firstPage = catalogImportPage;
-      const lastPage = Math.min(500, firstPage + pagesPerType - 1);
-      const candidates = [];
-
-      for (const mediaType of ['movie', 'tv']) {
-        for (let page = firstPage; page <= lastPage; page += 1) {
-          const params = new URLSearchParams({
-            api_key: key,
-            language: 'fr-FR',
-            sort_by: 'popularity.desc',
-            include_adult: 'false',
-            page: String(page),
-            'vote_count.gte': mediaType === 'movie' ? '80' : '40',
-            'vote_average.gte': String(MINIMUM_TMDB_RATING),
-            [mediaType === 'movie' ? 'primary_release_date.gte' : 'first_air_date.gte']: `${MINIMUM_RELEASE_YEAR}-01-01`
-          });
-          const response = await fetch(
-            `https://api.themoviedb.org/3/discover/${mediaType}?${params.toString()}`
-          );
-          if (!response.ok) throw new Error(`TMDB ${mediaType} search failed (${response.status})`);
-          const data = await response.json();
-          (data.results || [])
-            .filter((entry) => isEligibleTmdbCandidate({ ...entry, media_type: mediaType }))
-            .forEach((entry) => candidates.push({ ...entry, media_type: mediaType }));
-        }
-      }
-
+      // On lit TMDB par lots de pages jusqu'à avoir ajouté le nombre de titres
+      // demandé : beaucoup de résultats sont écartés (déjà présents, ou sur
+      // aucune plateforme sans achat), un nombre fixe de pages ne suffisait pas.
+      const pagesPerRound = Math.min(5, Math.max(1, Math.ceil(quantity / 40)));
+      const maxRounds = 6;
       const existingIds = new Set(catalog.map((item) => item.id));
       const existingTitles = new Set(catalog.map((item) => item.titre.toLowerCase().trim()));
-      const uniqueCandidates = [];
-      const queuedIds = new Set();
-      const queuedTitles = new Set();
-      candidates.forEach((candidate) => {
-        const title = (candidate.title || candidate.name || '').toLowerCase().trim();
-        const id = `tmdb-${candidate.media_type}-${candidate.id}`;
-        if (!title || existingIds.has(id) || queuedIds.has(id) || existingTitles.has(title) || queuedTitles.has(title)) return;
-        queuedIds.add(id);
-        queuedTitles.add(title);
-        uniqueCandidates.push(candidate);
-      });
-
-      const limitedCandidates = uniqueCandidates.slice(0, quantity);
-      setImportProgress({ done: 0, total: limitedCandidates.length });
-      let nextIndex = 0;
+      let page = catalogImportPage;
+      let lastPage = page;
       let addedCount = 0;
       let verifiedCount = 0;
       let failedCount = 0;
-      const workers = Array.from({ length: 5 }, async () => {
-        while (nextIndex < limitedCandidates.length) {
-          const candidate = limitedCandidates[nextIndex];
-          nextIndex += 1;
-          const docId = `tmdb-${candidate.media_type}-${candidate.id}`;
-          try {
-            const full = await fetchFullTmdbItem(candidate.id, candidate.media_type, key);
-            if (!full || !hasNoCostOffer(full)) continue;
-            const newDoc = {
-              ...full,
-              id: docId,
-              statut: 'pas_vu',
-              noteMalo: null,
-              noteMomo: null,
-              commentaire: ''
-            };
-            const normalizedTitle = newDoc.titre.toLowerCase().trim();
-            if (existingTitles.has(normalizedTitle)) continue;
-            existingTitles.add(normalizedTitle);
-            if (user && !offlineMode) {
-              await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family', docId), newDoc);
-            } else {
-              setCatalog((prev) => [newDoc, ...prev]);
-            }
-            if (newDoc.disponibilite?.verified) verifiedCount += 1;
-            addedCount += 1;
-          } catch (err) {
-            failedCount += 1;
-            console.error(`Unable to add catalogue item ${docId}:`, err);
-          } finally {
-            setImportProgress((progress) =>
-              progress ? { ...progress, done: progress.done + 1 } : progress
+      setImportProgress({ done: 0, total: quantity });
+
+      for (let round = 0; round < maxRounds && addedCount < quantity; round += 1) {
+        const firstPage = page;
+        lastPage = Math.min(500, firstPage + pagesPerRound - 1);
+        const candidates = [];
+
+        for (const mediaType of ['movie', 'tv']) {
+          for (let current = firstPage; current <= lastPage; current += 1) {
+            const params = new URLSearchParams({
+              api_key: key,
+              language: 'fr-FR',
+              sort_by: 'popularity.desc',
+              include_adult: 'false',
+              page: String(current),
+              watch_region: 'FR',
+              with_watch_monetization_types: 'flatrate|free|ads',
+              'vote_count.gte': mediaType === 'movie' ? '80' : '40',
+              'vote_average.gte': String(MINIMUM_TMDB_RATING),
+              [mediaType === 'movie' ? 'primary_release_date.gte' : 'first_air_date.gte']: `${MINIMUM_RELEASE_YEAR}-01-01`
+            });
+            const response = await fetch(
+              `https://api.themoviedb.org/3/discover/${mediaType}?${params.toString()}`
             );
+            if (!response.ok) throw new Error(`TMDB ${mediaType} search failed (${response.status})`);
+            const data = await response.json();
+            (data.results || [])
+              .filter((entry) => isEligibleTmdbCandidate({ ...entry, media_type: mediaType }))
+              .forEach((entry) => candidates.push({ ...entry, media_type: mediaType }));
           }
         }
-      });
-      await Promise.all(workers);
+
+        const uniqueCandidates = [];
+        candidates.forEach((candidate) => {
+          const title = (candidate.title || candidate.name || '').toLowerCase().trim();
+          const id = `tmdb-${candidate.media_type}-${candidate.id}`;
+          if (!title || existingIds.has(id) || existingTitles.has(title)) return;
+          existingIds.add(id);
+          uniqueCandidates.push(candidate);
+        });
+
+        let nextIndex = 0;
+        const workers = Array.from({ length: 5 }, async () => {
+          while (nextIndex < uniqueCandidates.length && addedCount < quantity) {
+            const candidate = uniqueCandidates[nextIndex];
+            nextIndex += 1;
+            const docId = `tmdb-${candidate.media_type}-${candidate.id}`;
+            try {
+              const full = await fetchFullTmdbItem(candidate.id, candidate.media_type, key);
+              if (!full || !hasNoCostOffer(full)) continue;
+              const newDoc = {
+                ...full,
+                id: docId,
+                statut: 'pas_vu',
+                noteMalo: null,
+                noteMomo: null,
+                commentaire: ''
+              };
+              const normalizedTitle = newDoc.titre.toLowerCase().trim();
+              if (existingTitles.has(normalizedTitle) || addedCount >= quantity) continue;
+              existingTitles.add(normalizedTitle);
+              if (user && !offlineMode) {
+                await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family', docId), newDoc);
+              } else {
+                setCatalog((prev) => [newDoc, ...prev]);
+              }
+              if (newDoc.disponibilite?.verified) verifiedCount += 1;
+              addedCount += 1;
+              setImportProgress((progress) =>
+                progress ? { ...progress, done: addedCount } : progress
+              );
+            } catch (err) {
+              failedCount += 1;
+              console.error(`Unable to add catalogue item ${docId}:`, err);
+            }
+          }
+        });
+        await Promise.all(workers);
+
+        if (lastPage >= 500) break;
+        page = lastPage + 1;
+      }
       const nextPage = lastPage >= 500 ? 1 : lastPage + 1;
       setCatalogImportPage(nextPage);
       try {
