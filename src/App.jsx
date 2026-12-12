@@ -55,6 +55,7 @@ import {
   buildTasteProfile,
   tasteScore,
   reliableRating,
+  fitsMoods,
   scoreTonight,
   pickTonight,
   saveTonightPick,
@@ -757,8 +758,18 @@ const INITIAL_CATALOG = [
   }
 ];
 
+// Anciennes fiches : tout titre en français recevait l'étiquette « Comédie
+// française », même un drame (Mommy) ou un polar (Léon). On la remplace par
+// « Cinéma français » quand le film n'est pas une comédie.
+function fixFrenchGenre(item) {
+  const genres = item?.genres;
+  if (!Array.isArray(genres) || !genres.includes('Comédie française')) return item;
+  if (genres.some((genre) => genre !== 'Comédie française' && /comédie/i.test(genre))) return item;
+  return { ...item, genres: genres.map((genre) => (genre === 'Comédie française' ? 'Cinéma français' : genre)) };
+}
+
 function mergeWithInitialCatalog(items) {
-  const savedItems = Array.isArray(items) ? items : [];
+  const savedItems = (Array.isArray(items) ? items : []).map(fixFrenchGenre);
   const savedIds = new Set(savedItems.map((item) => item.id));
   return [
     ...savedItems,
@@ -1590,12 +1601,16 @@ export default function App() {
   );
   const profileEngine = useMemo(() => computeDynamicEngine(eligibleCatalog), [eligibleCatalog]);
 
+  // Un seul moteur dans toute l'app : vos goûts (par rapport à votre moyenne)
+  // + une note TMDB fiable, exactement comme « Ce soir ». Il trie l'accueil,
+  // le catalogue (« Pertinence ») et départage les propositions.
+  const tasteProfile = useMemo(() => buildTasteProfile(catalog), [catalog]);
   const enrichedCatalog = useMemo(() => {
     return eligibleCatalog.map((item) => ({
       ...item,
-      scores: profileEngine.computeItemMatch(item)
+      scores: { matchTotal: (reliableRating(item) - 6.6) * 5 + tasteScore(item, tasteProfile) * 1.2 }
     }));
-  }, [eligibleCatalog, profileEngine]);
+  }, [eligibleCatalog, tasteProfile]);
 
   const applyGlobalFilters = (list, { ignorePlatforms = false } = {}) => {
     return list.filter((item) => {
@@ -1658,8 +1673,10 @@ export default function App() {
       }
 
       const genres = (d.genres || []).map((g) => g.name).slice(0, 3);
-      if (d.original_language === 'fr' && !genres.includes('Comédie française')) {
-        genres.push('Comédie française');
+      if (d.original_language === 'fr') {
+        const isComedy = (d.genres || []).some((g) => g.id === 35);
+        const tag = isComedy ? 'Comédie française' : 'Cinéma français';
+        if (!genres.includes(tag)) genres.push(tag);
       }
 
       const directorObj = (d.credits?.crew || []).find((c) => c.job === 'Director');
@@ -2579,9 +2596,7 @@ export default function App() {
     const unseen = availableCatalog.filter((item) => item.statut !== 'vu');
     // Même moteur que « Ce soir » : vos goûts (par rapport à votre moyenne)
     // + une note TMDB fiable. Une seule façon de juger un film dans l'app.
-    const profile = buildTasteProfile(catalog);
-    const fit = new Map(unseen.map((item) => [item.id, reliableRating(item) * 10 + tasteScore(item, profile) * 2]));
-    const byMatch = (a, b) => (fit.get(b.id) ?? 0) - (fit.get(a.id) ?? 0);
+    const byMatch = (a, b) => b.scores.matchTotal - a.scores.matchTotal;
     // Chaque titre n'apparaît qu'une fois sur l'accueil : une rangée ne reprend
     // jamais un titre déjà montré plus haut.
     const shown = new Set();
@@ -2606,7 +2621,7 @@ export default function App() {
       { title: 'Films pour ce soir', items: take(unseen.filter((item) => item.type === 'Film')) },
       { title: 'Déjà vus', items: take(availableCatalog.filter((item) => item.statut === 'vu')) }
     ].filter((section) => section.items.length > 0);
-  }, [enrichedCatalog, myPlatforms, catalog]);
+  }, [enrichedCatalog, myPlatforms]);
 
   // Compteurs du menu de statut : mêmes filtres que la grille, statut mis à part.
   const statusCounts = useMemo(() => {
@@ -3616,32 +3631,10 @@ export default function App() {
             const moodsToSearch = moodValues.length ? moodValues : DEFAULT_MOODS;
             const tasteProfile = buildTasteProfile(catalog);
 
-            // Questions « Affiner » : petits ajustements, jamais éliminatoires.
-            const refineBonus = (item) => {
-              let bonus = 0;
-              const gStr = (item.genres || []).join(' ').toLowerCase();
-              const paces = answersToUse.pace || [];
-              if (paces.includes('fast') && item.da?.rythme >= 4) bonus += 3;
-              if (paces.includes('fast') && item.da?.rythme <= 2) bonus -= 8;
-              if (paces.includes('slow_ok') && item.da?.rythme <= 3) bonus += 2;
-              const energies = answersToUse.energy || [];
-              if (energies.includes('feelgood') && item.da?.doudou >= 4) bonus += 3;
-              if (energies.includes('human_drama') && item.da?.emotion >= 4) bonus += 3;
-              if (energies.includes('mindbending') && /mystère|thriller|science/.test(gStr)) bonus += 3;
-              const occasions = answersToUse.occasion || [];
-              const titleText = String(item.titre || '').toLowerCase();
-              if (occasions.includes('christmas') && (titleText.includes('noël') || gStr.includes('famil'))) bonus += 4;
-              if (occasions.includes('family_cocoon') && (gStr.includes('famil') || gStr.includes('animation'))) bonus += 4;
-              if (occasions.includes('couple') && /romance|drame/.test(gStr)) bonus += 3;
-              if (occasions.includes('action_night') && /action|thriller|aventure/.test(gStr)) bonus += 3;
-              if (occasions.includes('summer_friends') && /comédie|aventure/.test(gStr)) bonus += 3;
-              if (occasions.includes('rainy') && /drame|romance/.test(gStr)) bonus += 3;
-              return bonus;
-            };
-            const rateCandidate = (item) => {
-              const tonight = scoreTonight(item, tasteProfile, moodValues);
-              return { ...item, tonight: { ...tonight, total: tonight.total + refineBonus(item) } };
-            };
+            const rateCandidate = (item) => ({
+              ...item,
+              tonight: scoreTonight(item, tasteProfile, moodValues, answersToUse)
+            });
 
             let candidates = [];
 
@@ -3719,9 +3712,17 @@ export default function App() {
                   }
                 }));
 
+                // Chaque envie et chaque format a sa part des 40 fiches détaillées :
+                // on prend les résultats à tour de rôle, requête par requête.
+                const interleaved = [];
+                for (let rank = 0; rank < 6; rank += 1) {
+                  pages.forEach((page) => {
+                    if (page[rank]) interleaved.push(page[rank]);
+                  });
+                }
                 const hitKeys = new Set(seenTmdbIds);
                 const hits = [];
-                pages.flat().forEach((hit) => {
+                interleaved.forEach((hit) => {
                   const keyId = `${hit.media_type}-${hit.id}`;
                   const rawTitle = String(hit.media_type === 'movie' ? hit.title : hit.name || '').toLowerCase().trim();
                   if (hitKeys.has(keyId) || seenTitles.has(rawTitle)) return;
@@ -3753,10 +3754,9 @@ export default function App() {
                     id: inCatalog?.id || `tmdb-${hit.media_type}-${hit.id}`,
                     matchedMood: hit.moodValue,
                     statut: inCatalog?.statut || 'pas_vu',
-                    scores: profileEngine.computeItemMatch(full)
                   };
                 }));
-                candidates = fullItems.filter(Boolean).map(rateCandidate);
+                candidates = fullItems.filter(Boolean).filter((item) => fitsMoods(item, moodValues)).map(rateCandidate);
               } catch (err) {
                 console.error('Quiz TMDB error:', err);
               }
@@ -3778,12 +3778,7 @@ export default function App() {
                   if (!formatAllowed) return false;
                 }
                 const gStr = (item.genres || []).join(' ').toLowerCase();
-                if (moodValues.length && !moodValues.some((value) => {
-                  if (TONIGHT_MOOD_MAP[value].language === 'fr' && !isFrenchTitle(item)) return false;
-                  if (TONIGHT_MOOD_MAP[value].exclude?.test(gStr)) return false;
-                  if (!TONIGHT_MOOD_MAP[value].match) return false;
-                  return TONIGHT_MOOD_MAP[value].match.test(gStr);
-                })) return false;
+                if (!fitsMoods(item, moodValues)) return false;
                 const styles = answersToUse.style || [];
                 if (styles.includes('live') && gStr.includes('animation')) return false;
                 if (styles.includes('animation') && !gStr.includes('animation')) return false;
@@ -3951,6 +3946,8 @@ export default function App() {
                         return (
                           <button
                             key={opt.value}
+                            type="button"
+                            aria-pressed={isSelected}
                             onClick={() => handleSelectQuizOption(currentStepObj.key, opt.value)}
                             className={`group flex items-start gap-3.5 rounded-2xl border p-4 text-left transition-all hover:-translate-y-0.5 hover:border-[#C85A32] hover:shadow-md ${
                               isSelected

@@ -15,17 +15,18 @@ export const TONIGHT_MOODS = [
   },
   {
     value: 'bande', emoji: '👯', label: 'Bande de potes & secrets de famille', desc: 'Choral, humain, générationnel',
-    movie: { genres: '18|35', without: '28,53,80,27,10752,878,14,9648' },
-    tv: { genres: '18|35', without: '10759,80,10765,9648' },
+    movie: { genres: '18|35', without: '16,28,53,80,27,10752,878,14,9648' },
+    tv: { genres: '18|35', without: '16,10759,80,10765,9648' },
     language: 'fr',
     quality: { movie: [6.5, 150], tv: [7.0, 30] },
     match: /drame|comédie/,
-    exclude: /thriller|crime|action|horreur|guerre|science|fantas|mystère|policier/
+    exclude: /thriller|crime|action|horreur|guerre|science|fantas|mystère|policier|animation/
   },
   {
     value: 'fresque', emoji: '⚔️', label: 'Grande fresque, aventure', desc: 'Du souffle, des destins',
-    movie: { genres: '12|36|10752' }, tv: { genres: '10759|10768' },
-    match: /aventure|histoire|guerre|war/
+    movie: { genres: '12|36|10752', without: '16,35' }, tv: { genres: '10759|10768', without: '16,35' },
+    match: /aventure|histoire|guerre|war/,
+    exclude: /comédie|animation/
   },
   {
     value: 'true_story', emoji: '📜', label: 'Histoire vraie', desc: 'Biopic et faits réels',
@@ -36,19 +37,23 @@ export const TONIGHT_MOODS = [
   },
   {
     value: 'thriller', emoji: '🕵️', label: 'Thriller tendu, enquête', desc: 'Tension et rebondissements',
-    movie: { genres: '53|80|9648' }, tv: { genres: '80|9648' },
-    match: /thriller|crime|mystère|policier/
+    movie: { genres: '53|80|9648', without: '35,16,10751' }, tv: { genres: '80|9648', without: '35,16,10751' },
+    match: /thriller|crime|mystère|policier/,
+    exclude: /comédie|animation|famil/
   },
   {
     value: 'spectacle', emoji: '💥', label: 'Gros spectacle', desc: 'Action, super-héros, effets',
-    movie: { genres: '28|878' }, tv: { genres: '10759|10765' },
+    movie: { genres: '28|878', without: '16' }, tv: { genres: '10759|10765', without: '16' },
     quality: { movie: [6.8, 1000], tv: [7.5, 150] },
-    match: /action|science|fantas/
+    match: /action|science|fantas/,
+    exclude: /animation|comédie française/
   },
   {
     value: 'emotion', emoji: '🥹', label: 'Émotion, larmes', desc: 'Une belle histoire qui touche',
-    movie: { genres: '18|10749' }, tv: { genres: '18' },
-    match: /drame|romance/
+    movie: { genres: '18|10749', without: '28,53,80,27,878,14,9648,10752' },
+    tv: { genres: '18', without: '10759,80,10765,9648,10768,10764' },
+    match: /drame|romance/,
+    exclude: /action|thriller|crime|horreur|science|fantas|mystère|policier|guerre/
   },
   {
     value: 'laugh', emoji: '😂', label: 'Juste rire', desc: 'Comédies de tous horizons',
@@ -200,25 +205,59 @@ const ratingLine = (item) => {
   return `${vote.toFixed(1).replace('.', ',')}/10${count ? ` sur ${formatCount(count)} avis` : ''}`;
 };
 
-export const scoreTonight = (item, profile, moodValues) => {
-  const quality = reliableRating(item);
-  const taste = tasteScore(item, profile);
-  const moods = moodValues.length ? moodValues : DEFAULT_MOODS;
+// L'envie choisie est un filtre : un titre qui ne correspond à aucune des
+// envies cochées n'est jamais proposé.
+export const fitsMoods = (item, moodValues) => {
+  if (!moodValues.length) return true;
+  if (item.matchedMood && moodValues.includes(item.matchedMood)) return true;
   const text = genreText(item);
-  const moodFit = (item.matchedMood && moods.includes(item.matchedMood)) || moods.some((value) => {
+  return moodValues.some((value) => {
     const mood = TONIGHT_MOOD_MAP[value];
     if (!mood?.match) return false;
     if (mood.language === 'fr' && !isFrenchTitle(item)) return false;
     if (mood.exclude?.test(text)) return false;
     return mood.match.test(text);
-  }) ? 6 : 0;
-  // Votre goût de base (comédie française) ne compte que sans envie précise.
-  const prior = !moodValues.length && isFrenchTitle(item) && /comédie/.test(text) ? 2 : 0;
-  return { quality, taste, total: quality * 10 + taste * 2 + moodFit + prior };
+  });
+};
+
+// Questions « Affiner » : elles s'appuient sur ce que tous les titres ont
+// (genres, durée, titre), pas sur des infos que seuls quelques-uns ont.
+export const refineFit = (item, answers = {}) => {
+  const text = genreText(item);
+  const title = lower(item.titre);
+  const minutes = Number(item.dureeMin) || 0;
+  const has = (key, value) => (answers[key] || []).includes(value);
+  const light = /comédie|famil|animation/.test(text) && !/thriller|horreur|guerre|crime/.test(text);
+  let bonus = 0;
+  if (has('pace', 'fast')) bonus += /action|thriller|aventure|comédie/.test(text) ? 4 : -3;
+  if (has('pace', 'fast') && minutes > 140) bonus -= 3;
+  if (has('pace', 'sunny')) bonus += /comédie|aventure|romance/.test(text) ? 3 : 0;
+  if (has('pace', 'slow_ok')) bonus += /drame|histoire|romance/.test(text) ? 3 : 0;
+  if (has('energy', 'feelgood')) bonus += light ? 5 : -4;
+  if (has('energy', 'human_drama')) bonus += /drame|romance/.test(text) ? 5 : -2;
+  if (has('energy', 'mindbending')) bonus += /mystère|thriller|science/.test(text) ? 5 : -2;
+  if (has('occasion', 'christmas')) bonus += /noël|christmas/.test(title) ? 8 : /famil/.test(text) ? 3 : 0;
+  if (has('occasion', 'family_cocoon')) bonus += /famil|animation/.test(text) ? 5 : /horreur|thriller|guerre/.test(text) ? -6 : 0;
+  if (has('occasion', 'couple')) bonus += /romance|drame/.test(text) ? 4 : 0;
+  if (has('occasion', 'action_night')) bonus += /action|thriller|aventure/.test(text) ? 5 : -3;
+  if (has('occasion', 'summer_friends')) bonus += /comédie|aventure/.test(text) ? 4 : 0;
+  if (has('occasion', 'rainy')) bonus += /drame|romance/.test(text) ? 4 : 0;
+  return bonus;
+};
+
+// Équilibre : la qualité garantit « jamais déçus », mais ce sont vos goûts et
+// vos réponses qui départagent. (8,4/10 vaut +9, un film très proche de vos
+// goûts jusqu'à +19, une réponse « Affiner » +3 à +8.)
+export const scoreTonight = (item, profile, moodValues, answers = {}) => {
+  const quality = reliableRating(item);
+  const taste = tasteScore(item, profile);
+  const refine = refineFit(item, answers);
+  const prior = !moodValues.length && isFrenchTitle(item) && /comédie/.test(genreText(item)) ? 2 : 0;
+  return { quality, taste, refine, total: (quality - 6.6) * 5 + taste * 1.2 + refine + prior };
 };
 
 // 3 propositions : la valeur sûre, pile vos goûts, le pari. Le reste suit,
-// trié par score, pour « 3 autres idées ».
+// trié par score, pour « 3 autres idées ». Toutes respectent vos réponses.
 export const pickTonight = (candidates, profile) => {
   const pool = [...candidates].sort((a, b) => b.tonight.total - a.tonight.total);
   const used = new Set();
@@ -227,21 +266,24 @@ export const pickTonight = (candidates, profile) => {
     return { ...item, pickLabel: label, pickReason: reason };
   };
   const picks = [];
+  // On choisit parmi les mieux classés pour vos réponses, pas dans toute la liste.
+  const head = pool.slice(0, Math.max(8, Math.ceil(pool.length / 3)));
 
-  const sure = [...pool]
-    .filter((item) => item.tonight.taste > -2)
-    .sort((a, b) => b.tonight.quality - a.tonight.quality)[0];
+  const sure = [...head]
+    .filter((item) => item.tonight.taste >= 0)
+    .sort((a, b) => b.tonight.quality - a.tonight.quality)[0] || head[0];
   if (sure) picks.push(take(sure, 'La valeur sûre', ratingLine(sure)));
 
-  const mineCandidates = pool.filter((item) => !used.has(item.id));
-  const mine = [...mineCandidates].sort((a, b) => b.tonight.taste - a.tonight.taste)[0];
+  const mine = head.filter((item) => !used.has(item.id)).sort((a, b) => b.tonight.taste - a.tonight.taste)[0];
   if (mine) {
     const reason = mine.tonight.taste > 0.5 ? tasteReason(mine, profile) : null;
     picks.push(take(mine, 'Pile vos goûts', reason || `Ce qui colle le mieux à vos avis • ${ratingLine(mine)}`));
   }
 
-  const betCandidates = pool.filter((item) => !used.has(item.id) && item.tonight.quality >= 6.9);
-  const bet = [...betCandidates].sort((a, b) => a.tonight.taste - b.tonight.taste)[0]
+  // Le pari : très bien noté, ni proche ni éloigné de vos habitudes.
+  const bet = pool
+    .filter((item) => !used.has(item.id) && item.tonight.quality >= 7.2 && Math.abs(item.tonight.taste) <= 3)
+    .sort((a, b) => b.tonight.quality + b.tonight.refine / 2 - (a.tonight.quality + a.tonight.refine / 2))[0]
     || pool.find((item) => !used.has(item.id));
   if (bet) picks.push(take(bet, 'Le pari', `Un peu différent de vos habitudes, mais ${ratingLine(bet)}`));
 
