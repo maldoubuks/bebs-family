@@ -54,6 +54,7 @@ import {
   isFrenchTitle,
   buildTasteProfile,
   tasteScore,
+  reliableRating,
   scoreTonight,
   pickTonight,
   saveTonightPick,
@@ -2576,7 +2577,11 @@ export default function App() {
         myPlatforms.includes(normalizePlatformName(provider.name))
       ));
     const unseen = availableCatalog.filter((item) => item.statut !== 'vu');
-    const byMatch = (a, b) => b.scores.matchTotal - a.scores.matchTotal;
+    // Même moteur que « Ce soir » : vos goûts (par rapport à votre moyenne)
+    // + une note TMDB fiable. Une seule façon de juger un film dans l'app.
+    const profile = buildTasteProfile(catalog);
+    const fit = new Map(unseen.map((item) => [item.id, reliableRating(item) * 10 + tasteScore(item, profile) * 2]));
+    const byMatch = (a, b) => (fit.get(b.id) ?? 0) - (fit.get(a.id) ?? 0);
     // Chaque titre n'apparaît qu'une fois sur l'accueil : une rangée ne reprend
     // jamais un titre déjà montré plus haut.
     const shown = new Set();
@@ -2601,7 +2606,7 @@ export default function App() {
       { title: 'Films pour ce soir', items: take(unseen.filter((item) => item.type === 'Film')) },
       { title: 'Déjà vus', items: take(availableCatalog.filter((item) => item.statut === 'vu')) }
     ].filter((section) => section.items.length > 0);
-  }, [enrichedCatalog, myPlatforms]);
+  }, [enrichedCatalog, myPlatforms, catalog]);
 
   // Compteurs du menu de statut : mêmes filtres que la grille, statut mis à part.
   const statusCounts = useMemo(() => {
