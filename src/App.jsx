@@ -951,6 +951,18 @@ function PlatformPill({ name }) {
   );
 }
 
+// Où voir un résultat de recherche, en une étiquette.
+function searchWhereLabel(item, myPlatforms) {
+  const a = item?.disponibilite || {};
+  const names = (list) => [...new Set((list || []).map((p) => normalizePlatformName(p.name)))];
+  const noCost = names([...(a.included || []), ...(a.free || []), ...(a.ads || [])]);
+  const mine = noCost.filter((name) => myPlatforms.includes(name));
+  if (mine.length) return { tone: 'ok', text: `Sur ${mine.slice(0, 2).join(', ')}` };
+  if (noCost.length) return { tone: 'warn', text: `Sur ${noCost.slice(0, 2).join(', ')} (pas chez vous)` };
+  if ((a.rent || []).length || (a.buy || []).length) return { tone: 'muted', text: 'Location ou achat uniquement' };
+  return { tone: 'muted', text: 'Pas dispo en streaming en France' };
+}
+
 function getAvailabilityProviders(item) {
   const availability = item?.disponibilite;
   return ['included', 'free', 'ads', 'rent', 'buy'].flatMap((category) => availability?.[category] || []);
@@ -2257,17 +2269,16 @@ export default function App() {
           )}&language=fr-FR&query=${encodeURIComponent(searchQuery.trim())}&include_adult=false`
         );
         const data = await res.json();
+        // Une recherche doit tout trouver : aucun filtre de note, d'année ou
+        // de plateforme, seulement une étiquette qui dit où le voir.
         const candidates = (data.results || [])
-          .filter((result) => (result.media_type === 'movie' || result.media_type === 'tv') && isEligibleTmdbCandidate(result))
-          .slice(0, 6);
+          .filter((result) => result.media_type === 'movie' || result.media_type === 'tv')
+          .slice(0, 12);
         const enrichedResults = await Promise.all(candidates.map(async (result) => {
-          const full = await fetchFullTmdbItem(result.id, result.media_type, tmdbApiKey);
-          const matchesMyPlatforms = full && getAvailabilityProviders(full).some((provider) =>
-            myPlatforms.includes(normalizePlatformName(provider.name))
-          );
-          return full && hasNoCostOffer(full) && matchesMyPlatforms ? { ...result, ...full } : null;
+          const full = await fetchFullTmdbItem(result.id, result.media_type, tmdbApiKey, { skipQuality: true }).catch(() => null);
+          return full ? { ...result, ...full, searchWhere: searchWhereLabel(full, myPlatforms) } : { ...result, searchWhere: null };
         }));
-        setTmdbSearchResults(enrichedResults.filter(Boolean));
+        setTmdbSearchResults(enrichedResults);
       } catch {}
       setIsSearchingTmdb(false);
     }, 350);
@@ -2364,7 +2375,7 @@ export default function App() {
     const mediaType = rawResult.media_type || rawResult.tmdbMediaType;
     const full = rawResult.disponibilite?.verified
       ? rawResult
-      : await fetchFullTmdbItem(rawResult.tmdbId || rawResult.id, mediaType);
+      : await fetchFullTmdbItem(rawResult.tmdbId || rawResult.id, mediaType, undefined, { skipQuality: true });
     if (!full) {
       setImportingId(null);
       notify('Ce titre ne respecte pas les critères ou ses offres ne sont pas vérifiables.');
@@ -4480,8 +4491,15 @@ export default function App() {
                               <p className="mt-1 line-clamp-2 text-[11px] text-[#5C544B]">
                                 {r.overview || 'Aucun synopsis disponible.'}
                               </p>
-                              <div className="mt-3">
-                              </div>
+                              {r.searchWhere && (
+                                <p className={`mt-3 inline-block rounded px-2 py-1 text-[11px] font-bold ${
+                                  r.searchWhere.tone === 'ok' ? 'bg-[#1f3d2a] text-[#7ee2a0]'
+                                    : r.searchWhere.tone === 'warn' ? 'bg-[#3d331f] text-[#f2c66d]'
+                                    : 'bg-white/10 text-white/60'
+                                }`}>
+                                  {r.searchWhere.text}
+                                </p>
+                              )}
                             </div>
                           </div>
 
