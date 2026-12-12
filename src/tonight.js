@@ -83,14 +83,16 @@ const genreText = (item) => (item.genres || []).join(' ').toLowerCase();
 // (Drame + Comédie). Strict (rangée « Comédies ») : Comédie en genre principal,
 // ou animation comique. Sinon (envies) : on accepte aussi la comédie
 // dramatique, sauf si le résumé annonce un sujet lourd.
-const HEAVY_THEMES = /viol|abus|incest|pédophil|agress|suicid|génocid|déport|holocauste|shoah|massacre|torture|cancer|meurtr|douleur|traumat|deuil|déni/i;
+const HEAVY_THEMES = /viol|abus|incest|pédophil|agress|suicid|génocid|déport|holocauste|shoah|massacre|torture|cancer|meurtr|douleur|traumat|deuil|déni|orphelin|mort de sa|mort de son/i;
 export const isComedy = (item, { strict = false } = {}) => {
   const genres = (item.genres || []).map(lower);
   const comic = genres.some((g) => g === 'comédie' || g === 'comédie dramatique');
   if (!comic) return false;
-  if (genres[0] === 'comédie' || genres[0] === 'animation') return true;
+  const heavy = HEAVY_THEMES.test(String(item.synopsis || ''));
+  if (genres[0] === 'comédie') return true;
+  if (genres[0] === 'animation') return !heavy;
   if (strict) return false;
-  return !HEAVY_THEMES.test(String(item.synopsis || ''));
+  return !heavy;
 };
 
 export const isFrenchTitle = (item) =>
