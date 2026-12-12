@@ -54,7 +54,7 @@ import {
   isFrenchTitle,
   isComedy,
   fetchAllocine,
-  publicScore,
+  matchScore,
   isFlop,
   buildTasteProfile,
   tasteScore,
@@ -1650,7 +1650,7 @@ export default function App() {
   const enrichedCatalog = useMemo(() => {
     return eligibleCatalog.map((item) => ({
       ...item,
-      scores: { matchTotal: tasteScore(item, tasteProfile) * 2 + publicScore(item) }
+      scores: { matchTotal: matchScore(item, tasteProfile) }
     }));
   }, [eligibleCatalog, tasteProfile]);
 

@@ -231,8 +231,13 @@ export const fetchAllocine = async (item) => {
   try {
     const res = await fetch(`https://whatson-api.onrender.com/?tmdbId=${item.tmdbId}&item_type=${type}`);
     if (!res.ok) return item;
-    const a = (await res.json()).results?.[0]?.allocine;
-    const value = a?.users_rating ? { users: a.users_rating, count: a.users_rating_count || 0, critics: a.critics_rating || null, url: a.url } : null;
+    const hit = (await res.json()).results?.[0];
+    const a = hit?.allocine;
+    const b = hit?.betaseries;
+    const value = a?.users_rating || b?.users_rating ? {
+      users: a?.users_rating || null, count: a?.users_rating_count || 0, critics: a?.critics_rating || null, url: a?.url || null,
+      bs: b?.users_rating || null, bsCount: b?.users_rating_count || 0
+    } : null;
     cache[key] = value;
     try { localStorage.setItem(ALLOCINE_CACHE, JSON.stringify(cache)); } catch { /* plein */ }
     return { ...item, allocine: value };
@@ -243,11 +248,25 @@ export const fetchAllocine = async (item) => {
 
 // 2e critère, après vos notes : AlloCiné spectateurs (±6 points environ, contre
 // ±32 pour vos goûts). Sans AlloCiné, TMDB compte moins (peu fiable en France).
-export const publicScore = (item) => {
-  const a = item.allocine;
-  if (a?.users && a.count >= 20) return (a.users - 3.4) * 4;
-  return (reliableRating(item) - 6.6) * 0.8;
+// Note du public sur 100 : AlloCiné pour les films, BetaSeries pour les séries
+// (l'autre si la première a trop peu d'avis), TMDB en dernier recours.
+// 2/5 → 0, 5/5 → 100.
+export const publicNote = (item) => {
+  const a = item.allocine || {};
+  const series = item.type === 'Série' || item.tmdbMediaType === 'tv';
+  const allo = a.users && a.count >= 20 ? a.users : null;
+  const beta = a.bs && a.bsCount >= 20 ? a.bs : null;
+  const on5 = series ? (beta ?? allo) : (allo ?? beta);
+  const value = on5 ?? reliableRating(item) / 2;
+  return Math.max(0, Math.min(100, ((value - 2) / 3) * 100));
 };
+
+// Vos goûts sur 100 (50 = neutre).
+const tasteNote = (taste) => Math.max(0, Math.min(100, 50 + taste * 3));
+
+// Classement : 80 % vos notes, 20 % le public.
+export const publicScore = (item) => publicNote(item) * 0.2;
+export const matchScore = (item, profile) => tasteNote(tasteScore(item, profile)) * 0.8 + publicScore(item);
 
 // Navet : AlloCiné spectateurs sous 2,8/5 (assez d'avis), sinon TMDB faible.
 export const isFlop = (item) => {
@@ -258,6 +277,7 @@ export const isFlop = (item) => {
 
 const ratingLine = (item) => {
   const a = item.allocine;
+  if (!a?.users && a?.bs) return `BetaSeries ${a.bs.toFixed(1).replace('.', ',')}/5`;
   if (a?.users) return `AlloCiné ${a.users.toFixed(1).replace('.', ',')}/5 spectateurs${a.critics ? ` • ${a.critics.toFixed(1).replace('.', ',')}/5 presse` : ''}`;
   const vote = Number(item.tmdbVote);
   if (!vote) return 'Très bien noté';
@@ -314,7 +334,7 @@ export const scoreTonight = (item, profile, moodValues, answers = {}) => {
   const taste = tasteScore(item, profile);
   const refine = refineFit(item, answers);
   const prior = !moodValues.length && isFrenchTitle(item) && /comédie/.test(genreText(item)) ? 2 : 0;
-  return { quality, taste, refine, total: taste * 2 + refine + prior + publicScore(item) };
+  return { quality, taste, refine, total: tasteNote(taste) * 0.8 + publicScore(item) + refine + prior };
 };
 
 // 3 propositions : la valeur sûre, pile vos goûts, le pari. Le reste suit,
