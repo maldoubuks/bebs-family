@@ -241,6 +241,14 @@ export const fetchAllocine = async (item) => {
   }
 };
 
+// 2e critère, après vos notes : AlloCiné spectateurs (±6 points environ, contre
+// ±32 pour vos goûts). Sans AlloCiné, TMDB compte moins (peu fiable en France).
+export const publicScore = (item) => {
+  const a = item.allocine;
+  if (a?.users && a.count >= 20) return (a.users - 3.4) * 4;
+  return (reliableRating(item) - 6.6) * 0.8;
+};
+
 // Navet : AlloCiné spectateurs sous 2,8/5 (assez d'avis), sinon TMDB faible.
 export const isFlop = (item) => {
   const a = item.allocine;
@@ -306,7 +314,7 @@ export const scoreTonight = (item, profile, moodValues, answers = {}) => {
   const taste = tasteScore(item, profile);
   const refine = refineFit(item, answers);
   const prior = !moodValues.length && isFrenchTitle(item) && /comédie/.test(genreText(item)) ? 2 : 0;
-  return { quality, taste, refine, total: taste * 2 + refine + prior + (quality - 6.6) * 0.3 };
+  return { quality, taste, refine, total: taste * 2 + refine + prior + publicScore(item) };
 };
 
 // 3 propositions : la valeur sûre, pile vos goûts, le pari. Le reste suit,

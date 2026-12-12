@@ -54,6 +54,7 @@ import {
   isFrenchTitle,
   isComedy,
   fetchAllocine,
+  publicScore,
   isFlop,
   buildTasteProfile,
   tasteScore,
@@ -795,6 +796,7 @@ function mergeCatalogReviewState(existingItem, incomingItem) {
     noteMomo: existingItem?.noteMomo ?? incomingItem?.noteMomo ?? null,
     scoreMalo: existingItem?.scoreMalo ?? incomingItem?.scoreMalo ?? null,
     scoreMomo: existingItem?.scoreMomo ?? incomingItem?.scoreMomo ?? null,
+    ...(existingItem?.allocine !== undefined ? { allocine: existingItem.allocine } : {}),
     commentaire: existingItem?.commentaire ?? incomingItem?.commentaire ?? '',
     notSeenMaloAt: existingItem?.notSeenMaloAt ?? incomingItem?.notSeenMaloAt ?? null,
     notSeenMomoAt: existingItem?.notSeenMomoAt ?? incomingItem?.notSeenMomoAt ?? null
@@ -1617,10 +1619,38 @@ export default function App() {
   // + une note TMDB fiable, exactement comme « Ce soir ». Il trie l'accueil,
   // le catalogue (« Pertinence ») et départage les propositions.
   const tasteProfile = useMemo(() => buildTasteProfile(catalog), [catalog]);
+  // Passe AlloCiné sur tout le catalogue pas vu, en tâche de fond : l'API
+  // gratuite accepte ~40 requêtes/heure, on en fait 35 au plus, puis on reprend
+  // à la visite suivante. La note est enregistrée sur le titre (partagée).
+  useEffect(() => {
+    if (!user || offlineMode || !catalog.length) return undefined;
+    let cancelled = false;
+    (async () => {
+      const LOG = 'bebs_family_allocine_calls';
+      const todo = catalog.filter((item) => item.statut !== 'vu' && item.tmdbId && item.allocine === undefined);
+      for (const item of todo) {
+        let calls = [];
+        try { calls = (JSON.parse(localStorage.getItem(LOG)) || []).filter((t) => Date.now() - t < 3600000); } catch { /* vide */ }
+        if (cancelled || calls.length >= 35) return;
+        localStorage.setItem(LOG, JSON.stringify([...calls, Date.now()]));
+        const withRating = await fetchAllocine(item);
+        if (cancelled || withRating.allocine === undefined) continue;
+        try {
+          await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family', item.id), { allocine: withRating.allocine });
+        } catch (err) {
+          console.error('AlloCiné save failed:', err);
+        }
+        await new Promise((r) => setTimeout(r, 1500));
+      }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, offlineMode, catalog.length]);
+
   const enrichedCatalog = useMemo(() => {
     return eligibleCatalog.map((item) => ({
       ...item,
-      scores: { matchTotal: tasteScore(item, tasteProfile) * 2 + (reliableRating(item) - 6.6) * 0.3 }
+      scores: { matchTotal: tasteScore(item, tasteProfile) * 2 + publicScore(item) }
     }));
   }, [eligibleCatalog, tasteProfile]);
 
