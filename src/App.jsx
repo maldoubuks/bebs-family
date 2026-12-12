@@ -280,6 +280,10 @@ function isEligibleTmdbCandidate(item) {
   const rating = Number(item?.tmdbVote ?? item?.vote_average);
   const voteCount = Number(item?.tmdbVoteCount ?? item?.vote_count);
   const isSeries = item?.type === 'Série' || item?.media_type === 'tv' || item?.tmdbMediaType === 'tv';
+  // Les séries françaises ont peu d'avis sur TMDB, même excellentes
+  // (Désenchantées) : peu d'avis suffisent, mais la note doit être plus haute.
+  const frenchSeries = isSeries && String(item?.original_language || item?.originalLanguage || '').startsWith('fr');
+  if (frenchSeries) return hasModernRelease(item) && ((rating >= 7 && voteCount >= 12) || (rating >= 7.5 && voteCount >= 5));
   return hasModernRelease(item) && rating >= MINIMUM_TMDB_RATING && voteCount >= (isSeries ? 40 : 80);
 }
 
@@ -1651,12 +1655,13 @@ export default function App() {
       const annee = dateStr ? parseInt(dateStr.slice(0, 4), 10) : null;
       const tmdbVote = d.vote_average ? Number(d.vote_average.toFixed(1)) : 0;
       const tmdbVoteCount = Number(d.vote_count) || 0;
-      const minimumVotes = mediaType === 'tv' ? 40 : 80;
+      const frenchSeries = mediaType === 'tv' && String(d.original_language || '').startsWith('fr');
+      const minimumVotes = frenchSeries ? (tmdbVote >= 7.5 ? 5 : 12) : mediaType === 'tv' ? 40 : 80;
       if (
         !skipQuality && (
         !Number.isInteger(annee) ||
         annee < MINIMUM_RELEASE_YEAR ||
-        tmdbVote < MINIMUM_TMDB_RATING ||
+        tmdbVote < (frenchSeries ? 7 : MINIMUM_TMDB_RATING) ||
         tmdbVoteCount < minimumVotes
       )) return null;
 
@@ -2063,6 +2068,30 @@ export default function App() {
         }
       }));
 
+      // 1 bis. Séries françaises bien notées mais peu connues : TMDB les
+      // recommande rarement, on va les chercher directement.
+      try {
+        const params = new URLSearchParams({
+          api_key: key, language: 'fr-FR', watch_region: 'FR', with_original_language: 'fr',
+          sort_by: 'vote_average.desc', 'vote_count.gte': '12', 'vote_average.gte': '7.2',
+          'first_air_date.gte': `${MINIMUM_RELEASE_YEAR}-01-01`, without_genres: '16,10764,10767,10763',
+          with_watch_monetization_types: 'flatrate|free|ads'
+        });
+        const pages = await Promise.all([1, 2].map(async (page) => {
+          const res = await fetch(`https://api.themoviedb.org/3/discover/tv?${params.toString()}&page=${page}`);
+          return res.ok ? (await res.json()).results || [] : [];
+        }));
+        pages.flat().forEach((entry) => {
+          const docId = `tmdb-tv-${entry.id}`;
+          const title = (entry.name || '').toLowerCase().trim();
+          if (!title || existingIds.has(docId) || existingTitles.has(title) || pool.has(docId)) return;
+          // Poids neutre : c'est votre profil de goûts qui décidera.
+          pool.set(docId, { entry: { ...entry, media_type: 'tv' }, weight: 0.5, because: [] });
+        });
+      } catch (err) {
+        console.error('French series discovery failed:', err);
+      }
+
       // 2. On garde les plus soutenus, puis on vérifie fiche, plateforme et goûts.
       const shortlist = [...pool.entries()]
         .sort((a, b) => b[1].weight - a[1].weight)
@@ -2101,7 +2130,9 @@ export default function App() {
           noteMalo: null,
           noteMomo: null,
           commentaire: '',
-          recoReason: `Parce que vous avez adoré ${info.because.join(' et ')}`
+          recoReason: info.because.length
+            ? `Parce que vous avez adoré ${info.because.join(' et ')}`
+            : 'Pépite française très bien notée, proche de vos goûts'
         };
         try {
           if (user && !offlineMode) {
@@ -3632,10 +3663,13 @@ export default function App() {
             const moodsToSearch = moodValues.length ? moodValues : DEFAULT_MOODS;
             const tasteProfile = buildTasteProfile(catalog);
 
-            const rateCandidate = (item) => ({
-              ...item,
-              tonight: scoreTonight(item, tasteProfile, moodValues, answersToUse)
-            });
+            // Pépite : série française très bien notée, qu'aucune notoriété ne
+            // ferait remonter face aux grosses séries américaines.
+            const rateCandidate = (item) => {
+              const tonight = scoreTonight(item, tasteProfile, moodValues, answersToUse);
+              const gem = item.type === 'Série' && String(item.originalLanguage || '').startsWith('fr') && Number(item.tmdbVote) >= 7.5;
+              return { ...item, tonight: gem ? { ...tonight, total: tonight.total + 5 } : tonight };
+            };
 
             let candidates = [];
 
@@ -3701,6 +3735,31 @@ export default function App() {
                     });
                   });
                 });
+
+                // Pépites françaises : séries françaises bien notées mais peu
+                // connues, introuvables par notoriété (Désenchantées…).
+                const languagesWanted = answersToUse.language || [];
+                if (mediaTypes.includes('tv') && (!languagesWanted.length || languagesWanted.includes('fr'))) {
+                  moodsToSearch.forEach((moodValue) => {
+                    const spec = TONIGHT_MOOD_MAP[moodValue].tv || {};
+                    const params = new URLSearchParams({
+                      api_key: tmdbApiKey,
+                      language: 'fr-FR',
+                      watch_region: 'FR',
+                      with_original_language: 'fr',
+                      sort_by: 'vote_average.desc',
+                      'vote_count.gte': '5',
+                      'vote_average.gte': '7.5',
+                      'first_air_date.gte': `${MINIMUM_RELEASE_YEAR}-01-01`,
+                      with_watch_monetization_types: 'flatrate|free|ads',
+                      page: String(pageNum)
+                    });
+                    if (spec.genres) params.set('with_genres', spec.genres);
+                    if (spec.keywords) params.set('with_keywords', spec.keywords);
+                    params.set('without_genres', spec.without ? `16,10764,10767,${spec.without}` : '16,10764,10767');
+                    queries.push({ mType: 'tv', moodValue, url: `https://api.themoviedb.org/3/discover/tv?${params.toString()}` });
+                  });
+                }
 
                 const pages = await Promise.all(queries.map(async ({ mType, moodValue, url }) => {
                   try {

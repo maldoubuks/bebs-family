@@ -38,9 +38,9 @@ export const TONIGHT_MOODS = [
   },
   {
     value: 'thriller', emoji: '🕵️', label: 'Thriller tendu, enquête', desc: 'Tension et rebondissements',
-    movie: { genres: '53|80|9648', without: '35,16,10751' }, tv: { genres: '80|9648', without: '35,16,10751' },
+    movie: { genres: '53|80|9648', without: '35,16,10751,14,878' }, tv: { genres: '80|9648', without: '35,16,10751,10765' },
     match: /thriller|crime|mystère|policier/,
-    exclude: /comédie|animation|famil/
+    exclude: /comédie|animation|famil|fantas|science/
   },
   {
     value: 'spectacle', emoji: '💥', label: 'Gros spectacle', desc: 'Action, super-héros, effets',
@@ -209,7 +209,9 @@ export const reliableRating = (item) => {
   const vote = Number(item.tmdbVote) || 0;
   const count = Number(item.tmdbVoteCount) || 0;
   if (!vote) return 6;
-  const prior = 300;
+  // Séries françaises : peu d'avis sur TMDB, on leur fait davantage confiance.
+  const frenchSeries = (item.type === 'Série' || item.tmdbMediaType === 'tv') && lower(item.originalLanguage).startsWith('fr');
+  const prior = frenchSeries ? 25 : 300;
   return (vote * count + 6.6 * prior) / (count + prior);
 };
 
