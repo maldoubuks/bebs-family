@@ -2143,7 +2143,10 @@ export default function App() {
             const full = await fetchFullTmdbItem(info.entry.id, info.entry.media_type, key);
             if (!full || !hasNoCostOffer(full)) continue;
             const taste = tasteScore(full, tasteProfile);
-            if (taste < 0) continue;
+            // Seul ce qui ressemble nettement à vos déceptions est écarté :
+            // un genre « moyen » pour vous ne doit pas bloquer une reco
+            // venue d'un film adoré.
+            if (taste < -3) continue;
             scored.push({ docId, full, info, total: taste + info.weight });
           } catch (err) {
             console.error(`Unable to check ${docId}:`, err);
