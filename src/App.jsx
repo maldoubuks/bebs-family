@@ -1356,6 +1356,9 @@ export default function App() {
     }
   });
   const [swipeStep, setSwipeStep] = useState('ask');
+  const [swipeSynopsisOpen, setSwipeSynopsisOpen] = useState(false);
+  const [swipeCardHeight, setSwipeCardHeight] = useState(null);
+  const swipeCardRef = useRef(null);
   const [skippedIds, setSkippedIds] = useState([]);
   const [lastReview, setLastReview] = useState(null);
 
@@ -2530,6 +2533,25 @@ export default function App() {
     const unskipped = swipeQueue.filter((i) => !skippedIds.includes(i.id));
     return unskipped[0] || null;
   }, [swipeQueue, skippedIds]);
+
+  // Carte « Critiquer » : elle occupe exactement la hauteur visible sous
+  // l'en-tête, pour que les boutons restent au même endroit sans défiler.
+  useEffect(() => {
+    setSwipeSynopsisOpen(false);
+  }, [currentSwipeCard?.id]);
+
+  useEffect(() => {
+    if (activeTab !== 'calibrate') return undefined;
+    const measure = () => {
+      const card = swipeCardRef.current;
+      if (!card) return;
+      const top = card.getBoundingClientRect().top + window.scrollY;
+      setSwipeCardHeight(Math.max(460, Math.round(window.innerHeight - top - 28)));
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [activeTab, Boolean(currentSwipeCard)]);
 
   const handleMarkNotSeen = async () => {
     if (!currentSwipeCard) return;
@@ -4116,12 +4138,12 @@ export default function App() {
         {/* ONGLET 3 : ⚡ CALIBRATION 1-CLIC                                     */}
         {/* ==================================================================== */}
         {activeTab === 'calibrate' && (
-          <div className="mx-auto max-w-2xl space-y-5">
-            <div className="flex flex-col justify-between gap-3 rounded-3xl border border-[#E8DFD3] bg-white p-4 shadow-2xs sm:flex-row sm:items-center">
-              <span className="text-xs font-black uppercase tracking-wider text-[#7A7167]">
+          <div className="mx-auto -mt-2 max-w-2xl space-y-3 sm:mt-0 sm:space-y-4">
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#E8DFD3] bg-white p-1.5 shadow-2xs sm:rounded-3xl sm:p-3">
+              <span className="hidden pl-2 text-xs font-black uppercase tracking-wider text-[#7A7167] sm:inline">
                 Qui donne son avis ?
               </span>
-              <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-[#FAF6F0] p-1">
+              <div className="grid w-full grid-cols-3 gap-1.5 rounded-xl bg-[#FAF6F0] p-1 sm:w-auto">
                 {[
                   { id: 'both', label: 'Malo & Momo', icon: Users },
                   { id: 'malo', label: 'Malo seul', icon: User },
@@ -4139,7 +4161,7 @@ export default function App() {
                         setSkippedIds([]);
                         setLastReview(null);
                       }}
-                      className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-extrabold transition ${
+                      className={`flex items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1.5 py-1.5 text-[11px] font-extrabold transition sm:gap-1.5 sm:px-3 sm:text-xs ${
                         active
                           ? 'bg-[#C85A32] text-white shadow-2xs'
                           : 'text-[#5C544B] hover:text-[#2B2620]'
@@ -4153,94 +4175,125 @@ export default function App() {
               </div>
             </div>
 
-            {lastReview && (
-              <button
-                type="button"
-                onClick={handleUndoLastReview}
-                className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/10 px-4 py-2.5 text-xs font-bold text-white/75 transition hover:border-white/30 hover:text-white"
-              >
-                ↩ Annuler mon avis sur « {lastReview.titre} »
-              </button>
-            )}
 
             {currentSwipeCard ? (
-              <div className="overflow-hidden rounded-3xl border border-[#E8DFD3] bg-white shadow-lg">
-                <CardPosterVisual item={currentSwipeCard} heightClass="h-60" />
+              <div
+                ref={swipeCardRef}
+                style={swipeCardHeight ? { height: `${swipeCardHeight}px` } : undefined}
+                className="bf-swipe-card flex flex-col overflow-hidden rounded-3xl border border-[#E8DFD3] bg-white shadow-lg"
+              >
+                <div className="relative min-h-[96px] flex-1 overflow-hidden bg-[#181818]">
+                  {(currentSwipeCard.backdropUrl || currentSwipeCard.posterUrl) && (
+                    <img
+                      src={currentSwipeCard.backdropUrl || currentSwipeCard.posterUrl}
+                      alt=""
+                      className="absolute inset-0 h-full w-full object-cover object-top"
+                    />
+                  )}
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#181818] via-transparent to-[#000000]/20" />
+                  <span className="absolute left-3 top-3 rounded-full bg-[#000000]/70 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#ffffff]">
+                    {currentSwipeCard.type}
+                  </span>
+                  {lastReview && (
+                    <button
+                      type="button"
+                      onClick={handleUndoLastReview}
+                      className="absolute right-3 top-3 max-w-[70%] truncate rounded-full bg-[#000000]/70 px-3 py-1 text-[11px] font-bold text-[#ffffff] backdrop-blur-sm hover:bg-[#000000]/90"
+                    >
+                      ↩ Annuler l’avis sur « {lastReview.titre} »
+                    </button>
+                  )}
+                </div>
 
-                <div className="p-6 sm:p-8">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-[#7A7167]">
-                      {currentSwipeCard.type} • {currentSwipeCard.annee} • {currentSwipeCard.duree}
-                    </span>
-                    <span className="rounded-xl bg-[#3D6B52]/10 px-3 py-1 text-xs font-bold text-[#315742]">
-                    Selon vos avis
-                    </span>
-                  </div>
-
-                  <h2 className="mt-2 text-2xl font-black text-[#2B2620] sm:text-3xl">
+                <div className="shrink-0 px-5 pt-4 sm:px-7">
+                  <span className="text-xs font-bold text-[#7A7167]">
+                    {[currentSwipeCard.type, currentSwipeCard.annee, currentSwipeCard.duree].filter(Boolean).join(' • ')}
+                  </span>
+                  <h2 className="mt-1 line-clamp-2 text-xl font-black leading-tight text-[#2B2620] sm:text-3xl">
                     {currentSwipeCard.titre}
                   </h2>
-
-                  <div className="mt-2.5">
-                  </div>
-
-                  <p className="mt-4 rounded-2xl border border-[#F0E9DF] bg-[#FAF6F0] p-4 text-sm leading-relaxed text-[#5C544B]">
-                    {currentSwipeCard.synopsis}
-                  </p>
-
-                  <div className="mt-6 border-t border-[#F0E9DF] pt-5">
-                    {swipeStep === 'ask' ? (
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {currentSwipeCard.synopsis && (
+                    <div className="mt-2">
+                      <p
+                        className={`text-sm leading-relaxed text-[#5C544B] ${
+                          swipeSynopsisOpen ? 'max-h-40 overflow-y-auto pr-1' : 'line-clamp-2 sm:line-clamp-3'
+                        }`}
+                      >
+                        {currentSwipeCard.synopsis}
+                      </p>
+                      {currentSwipeCard.synopsis.length > 140 && (
                         <button
-                          onClick={handleMarkNotSeen}
-                          className="flex items-center justify-center gap-2 rounded-2xl border border-[#E8DFD3] bg-[#FAF6F0] px-5 py-4 text-sm font-extrabold text-[#2B2620] transition hover:border-[#C85A32]"
+                          type="button"
+                          aria-expanded={swipeSynopsisOpen}
+                          onClick={() => setSwipeSynopsisOpen((open) => !open)}
+                          className="mt-1 text-xs font-extrabold text-[#C85A32] hover:underline"
                         >
-                          <ArrowRight className="h-5 w-5 text-[#7A7167]" />
-                          Pas encore vu
+                          {swipeSynopsisOpen ? 'Réduire ▴' : 'Lire la suite ▾'}
                         </button>
+                      )}
+                    </div>
+                  )}
+                </div>
 
-                        <button
-                          onClick={() => setSwipeStep('rate')}
-                          className="flex items-center justify-center gap-2 rounded-2xl bg-[#C85A32] px-5 py-4 text-sm font-extrabold text-white shadow-md transition hover:bg-[#b24d29]"
-                        >
-                          <CheckCircle2 className="h-5 w-5" />
-                          Déjà vu
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="space-y-3">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-black uppercase tracking-wider text-[#C85A32]">
-                            Vous avez aimé comment ?
-                          </span>
-                          <button
-                            onClick={() => setSwipeStep('ask')}
-                            className="text-xs font-bold text-[#7A7167] hover:text-[#2B2620]"
-                          >
-                            Annuler
-                          </button>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-                          {REACTIONS.map((r) => (
-                            <button
-                              key={r.id}
-                              onClick={() => handleSwipeRate(r.id)}
-                              className={`flex flex-col items-center justify-center gap-1 rounded-2xl border p-3 transition active:scale-95 ${r.btnClass}`}
-                            >
-                              <span className="text-2xl">{r.emoji}</span>
-                              <span className="text-xs font-extrabold">{r.label}</span>
-                            </button>
-                          ))}
-                        </div>
-                      </div>
+                <div className="mt-3 shrink-0 border-t border-[#F0E9DF] px-5 pb-5 pt-3 sm:px-7">
+                  <div className="mb-2 flex h-5 items-center justify-between">
+                    <span className="text-xs font-black uppercase tracking-wider text-[#C85A32]">
+                      {swipeStep === 'ask' ? 'Vous l’avez déjà vu ?' : 'Vous avez aimé comment ?'}
+                    </span>
+                    {swipeStep !== 'ask' && (
+                      <button
+                        onClick={() => setSwipeStep('ask')}
+                        className="text-xs font-bold text-[#7A7167] hover:text-[#2B2620]"
+                      >
+                        Annuler
+                      </button>
                     )}
                   </div>
+                  {swipeStep === 'ask' ? (
+                    <div className="grid h-16 grid-cols-2 gap-3">
+                      <button
+                        onClick={handleMarkNotSeen}
+                        className="flex items-center justify-center gap-2 rounded-2xl border border-[#E8DFD3] bg-[#FAF6F0] px-3 text-sm font-extrabold text-[#2B2620] transition hover:border-[#C85A32]"
+                      >
+                        <ArrowRight className="h-5 w-5 text-[#7A7167]" />
+                        Pas encore vu
+                      </button>
+                      <button
+                        onClick={() => setSwipeStep('rate')}
+                        className="flex items-center justify-center gap-2 rounded-2xl bg-[#C85A32] px-3 text-sm font-extrabold text-white shadow-md transition hover:bg-[#b24d29]"
+                      >
+                        <CheckCircle2 className="h-5 w-5" />
+                        Déjà vu
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="grid h-16 grid-cols-5 gap-1.5 sm:gap-2">
+                      {REACTIONS.map((r) => (
+                        <button
+                          key={r.id}
+                          onClick={() => handleSwipeRate(r.id)}
+                          className={`flex flex-col items-center justify-center gap-0.5 rounded-2xl border px-1 transition active:scale-95 ${r.btnClass}`}
+                        >
+                          <span className="text-xl leading-none sm:text-2xl">{r.emoji}</span>
+                          <span className="text-[10px] font-extrabold leading-tight sm:text-xs">{r.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             ) : (
               <div className="rounded-3xl border border-[#E8DFD3] bg-white p-10 text-center">
                 <Sparkles className="mx-auto h-10 w-10 text-[#C85A32]" />
+                {lastReview && (
+                  <button
+                    type="button"
+                    onClick={handleUndoLastReview}
+                    className="mx-auto mt-3 block text-xs font-bold text-[#7A7167] hover:text-[#2B2620]"
+                  >
+                    ↩ Annuler l’avis sur « {lastReview.titre} »
+                  </button>
+                )}
                 {swipeQueue.length > 0 ? (
                   <>
                     <h3 className="mt-3 text-lg font-black text-[#2B2620]">Vous avez vu toutes les cartes pour le moment.</h3>
