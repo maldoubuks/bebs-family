@@ -89,31 +89,65 @@ const reactionWeight = (item) => {
   return weights.reduce((sum, w) => sum + w, 0) / weights.length;
 };
 
+// Chaque genre, personne et la langue française reçoivent une affinité
+// moyenne (pas une somme) : 20 comédies notées 7 ne pèsent pas plus qu'une
+// poignée notées 10. Un petit « lissage » évite qu'un seul film suffise à
+// faire d'un acteur une valeur sûre.
+// Tout est mesuré par rapport à votre note moyenne : un genre noté comme
+// d'habitude vaut 0, au-dessus il attire, en dessous il repousse.
+const average = (sums, counts, smoothing, baseline) => {
+  const out = {};
+  Object.keys(sums).forEach((key) => {
+    out[key] = (sums[key] - counts[key] * baseline) / (counts[key] + smoothing);
+  });
+  return out;
+};
+
 export const buildTasteProfile = (catalog) => {
-  const genres = {};
-  const people = {};
-  let french = 0;
+  const genreSum = {};
+  const genreCount = {};
+  const peopleSum = {};
+  const peopleCount = {};
+  let frenchSum = 0;
+  let frenchCount = 0;
   const rated = [];
   catalog.forEach((item) => {
     const w = reactionWeight(item);
-    if (w === null || w === 0) return;
+    if (w === null) return;
     (item.genres || []).forEach((genre) => {
-      genres[lower(genre)] = (genres[lower(genre)] || 0) + w;
+      const key = lower(genre);
+      genreSum[key] = (genreSum[key] || 0) + w;
+      genreCount[key] = (genreCount[key] || 0) + 1;
     });
     peopleOf(item).forEach((name) => {
-      people[name] = (people[name] || 0) + w;
+      peopleSum[name] = (peopleSum[name] || 0) + w;
+      peopleCount[name] = (peopleCount[name] || 0) + 1;
     });
-    if (isFrenchTitle(item)) french += w;
-    rated.push({ item, w });
+    if (isFrenchTitle(item)) {
+      frenchSum += w;
+      frenchCount += 1;
+    }
+    if (w !== 0) rated.push({ item, w });
   });
   rated.sort((a, b) => b.w - a.w);
-  return { genres, people, french, rated, size: rated.length };
+  const all = catalog.map(reactionWeight).filter((w) => w !== null);
+  const baseline = all.length ? all.reduce((sum, w) => sum + w, 0) / all.length : 0;
+  return {
+    genres: average(genreSum, genreCount, 2, baseline),
+    people: average(peopleSum, peopleCount, 1, baseline),
+    french: (frenchSum - frenchCount * baseline) / (frenchCount + 3),
+    baseline,
+    rated,
+    size: rated.length
+  };
 };
 
-const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+// Courbe douce au lieu d'un plafond : plus ça vous ressemble, plus ça monte,
+// sans que tous les bons candidats finissent ex æquo.
+const soft = (value, scale, max) => max * Math.tanh(value / scale);
 
 // Proximité avec vos avis : positif si ça ressemble à ce que vous avez aimé,
-// négatif si ça ressemble à ce qui vous a déçus.
+// négatif si ça ressemble à ce qui vous a déçus. Échelle d'environ -10 à +16.
 export const tasteScore = (item, profile) => {
   if (!profile.size) return 0;
   const itemGenres = (item.genres || []).map(lower);
@@ -121,8 +155,8 @@ export const tasteScore = (item, profile) => {
     ? itemGenres.reduce((sum, genre) => sum + (profile.genres[genre] || 0), 0) / itemGenres.length
     : 0;
   const peopleScore = peopleOf(item).reduce((sum, name) => sum + (profile.people[name] || 0), 0);
-  const frenchScore = isFrenchTitle(item) && profile.french > 0 ? Math.min(3, profile.french / 4) : 0;
-  return clamp(genreScore / 2, -5, 5) + clamp(peopleScore, -6, 8) + frenchScore;
+  const frenchScore = isFrenchTitle(item) ? profile.french : 0;
+  return soft(genreScore, 0.6, 6) + soft(peopleScore, 1.5, 7) + soft(frenchScore, 0.5, 3);
 };
 
 // Le titre adoré qui ressemble le plus à celui-ci, pour expliquer le choix.
