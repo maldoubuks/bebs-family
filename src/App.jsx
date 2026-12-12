@@ -61,7 +61,7 @@ import {
   clearTonightPick,
   REFERENCE_FILMS
 } from './tonight';
-import { ScorePicker, ScoreBadge, personScore, personWeight, scoreFields, scoreLabel, formatScore } from './scores.jsx';
+import { ScoreButtons, ScoreBadge, personScore, personWeight, scoreFields, scoreLabel, formatScore } from './scores.jsx';
 
 // ============================================================================
 // 1. CONFIGURATION FIREBASE & CLÉ API TMDB OFFICIELLE BEBS FAMILY
@@ -771,6 +771,8 @@ function mergeCatalogReviewState(existingItem, incomingItem) {
     statut: existingItem?.statut ?? incomingItem?.statut ?? 'pas_vu',
     noteMalo: existingItem?.noteMalo ?? incomingItem?.noteMalo ?? null,
     noteMomo: existingItem?.noteMomo ?? incomingItem?.noteMomo ?? null,
+    scoreMalo: existingItem?.scoreMalo ?? incomingItem?.scoreMalo ?? null,
+    scoreMomo: existingItem?.scoreMomo ?? incomingItem?.scoreMomo ?? null,
     commentaire: existingItem?.commentaire ?? incomingItem?.commentaire ?? '',
     notSeenMaloAt: existingItem?.notSeenMaloAt ?? incomingItem?.notSeenMaloAt ?? null,
     notSeenMomoAt: existingItem?.notSeenMomoAt ?? incomingItem?.notSeenMomoAt ?? null
@@ -1359,7 +1361,6 @@ export default function App() {
   });
   const [swipeStep, setSwipeStep] = useState('ask');
   const [swipeSynopsisOpen, setSwipeSynopsisOpen] = useState(false);
-  const [swipeScore, setSwipeScore] = useState(null);
   const [swipeCardHeight, setSwipeCardHeight] = useState(null);
   const swipeCardRef = useRef(null);
   const [skippedIds, setSkippedIds] = useState([]);
@@ -2046,11 +2047,11 @@ export default function App() {
   const handleAddReference = async (ref, who) => {
     if (!tmdbApiKey) return;
     setReferenceStatus((current) => ({ ...current, [ref.titre]: { ...current[ref.titre], state: 'loading' } }));
-    const notes = who === 'both'
-      ? { noteMalo: 'trop_bien', noteMomo: 'trop_bien', notSeenMaloAt: null, notSeenMomoAt: null }
-      : who === 'malo'
-        ? { noteMalo: 'trop_bien', notSeenMaloAt: null }
-        : { noteMomo: 'trop_bien', notSeenMomoAt: null };
+    // Un film repère = adoré : 9/10, enregistré comme les autres notes.
+    const notes = {
+      ...(who !== 'momo' ? scoreFields('malo', 9) : {}),
+      ...(who !== 'malo' ? scoreFields('momo', 9) : {})
+    };
     try {
       let existing = findReferenceInCatalog(ref);
       let tmdbId = existing?.tmdbId || referenceStatus[ref.titre]?.tmdbId;
@@ -2249,6 +2250,8 @@ export default function App() {
             statut: item.statut,
             noteMalo: item.noteMalo,
             noteMomo: item.noteMomo,
+            scoreMalo: item.scoreMalo ?? null,
+            scoreMomo: item.scoreMomo ?? null,
             commentaire: item.commentaire
           };
           setSelectedItem(merged);
@@ -2578,7 +2581,6 @@ export default function App() {
     setTonightPick(null);
   };
 
-  const [followUpScore, setFollowUpScore] = useState(null);
   const handleTonightFeedback = async (score) => {
     const item = tonightFollowUp;
     if (!item || score === null) return;
@@ -2597,7 +2599,6 @@ export default function App() {
         await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family', item.id), updates);
       }
       notify(`⭐ Merci ! « ${item.titre} » : ${formatScore(score)}/10. Les prochaines idées en tiendront compte.`);
-      setFollowUpScore(null);
       dismissTonightPick();
     } catch (err) {
       console.error('Unable to save tonight feedback:', err);
@@ -2626,7 +2627,6 @@ export default function App() {
   // l'en-tête, pour que les boutons restent au même endroit sans défiler.
   useEffect(() => {
     setSwipeSynopsisOpen(false);
-    setSwipeScore(null);
   }, [currentSwipeCard?.id]);
 
   useEffect(() => {
@@ -2804,6 +2804,9 @@ export default function App() {
             statut: existing.statut === 'vu' ? 'vu' : provided.statut || existing.statut || 'pas_vu',
             noteMalo: keepExisting('noteMalo'),
             noteMomo: keepExisting('noteMomo'),
+            // Une note de 0 est une vraie note : on ne la confond pas avec « vide ».
+            scoreMalo: existing.scoreMalo ?? provided.scoreMalo ?? null,
+            scoreMomo: existing.scoreMomo ?? provided.scoreMomo ?? null,
             commentaire: keepExisting('commentaire') || '',
             notSeenMaloAt: keepExisting('notSeenMaloAt'),
             notSeenMomoAt: keepExisting('notSeenMomoAt')
@@ -3178,24 +3181,17 @@ export default function App() {
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <div className="w-full min-w-[220px] sm:w-64">
-                      <ScorePicker compact value={followUpScore} onChange={setFollowUpScore} />
+                    <div className="w-full lg:w-[34rem]">
+                      <ScoreButtons
+                        value={null}
+                        onPick={(score) => handleTonightFeedback(score)}
+                        extra={(
+                          <button type="button" onClick={dismissTonightPick} className="bf-score__other">
+                            Pas regardé
+                          </button>
+                        )}
+                      />
                     </div>
-                    <button
-                      type="button"
-                      disabled={followUpScore === null}
-                      onClick={() => handleTonightFeedback(followUpScore)}
-                      className="rounded-full bg-[#ffffff] px-4 py-1.5 text-sm font-extrabold text-[#141414] hover:bg-[#e5e5e5] disabled:opacity-40"
-                    >
-                      Valider
-                    </button>
-                    <button
-                      type="button"
-                      onClick={dismissTonightPick}
-                      className="rounded-full px-3 py-1.5 text-sm font-semibold text-white/55 hover:text-white"
-                    >
-                      Pas regardé finalement
-                    </button>
                   </div>
                 </div>
               </section>
@@ -4323,49 +4319,19 @@ export default function App() {
                 <div className="mt-3 shrink-0 border-t border-[#F0E9DF] px-5 pb-5 pt-3 sm:px-7">
                   <div className="mb-2 flex h-5 items-center justify-between">
                     <span className="text-xs font-black uppercase tracking-wider text-[#C85A32]">
-                      {swipeStep === 'ask' ? 'Vous l’avez déjà vu ?' : 'Vous avez aimé comment ?'}
+                      {voterMode === 'both' ? 'Votre note' : voterMode === 'malo' ? 'Note de Malo' : 'Note de Momo'}
                     </span>
-                    {swipeStep !== 'ask' && (
-                      <button
-                        onClick={() => setSwipeStep('ask')}
-                        className="text-xs font-bold text-[#7A7167] hover:text-[#2B2620]"
-                      >
-                        Annuler
+                    <span className="text-[11px] font-bold text-[#8a8a8a]">Un clic suffit</span>
+                  </div>
+                  <ScoreButtons
+                    value={null}
+                    onPick={(score) => handleSwipeRate(score)}
+                    extra={(
+                      <button type="button" onClick={handleMarkNotSeen} className="bf-score__other">
+                        Pas vu
                       </button>
                     )}
-                  </div>
-                  {swipeStep === 'ask' ? (
-                    <div className="grid h-16 grid-cols-2 gap-3">
-                      <button
-                        onClick={handleMarkNotSeen}
-                        className="flex items-center justify-center gap-2 rounded-2xl border border-[#E8DFD3] bg-[#FAF6F0] px-3 text-sm font-extrabold text-[#2B2620] transition hover:border-[#C85A32]"
-                      >
-                        <ArrowRight className="h-5 w-5 text-[#7A7167]" />
-                        Pas encore vu
-                      </button>
-                      <button
-                        onClick={() => setSwipeStep('rate')}
-                        className="flex items-center justify-center gap-2 rounded-2xl bg-[#C85A32] px-3 text-sm font-extrabold text-white shadow-md transition hover:bg-[#b24d29]"
-                      >
-                        <CheckCircle2 className="h-5 w-5" />
-                        Déjà vu
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="flex h-16 items-center gap-3">
-                      <div className="min-w-0 flex-1">
-                        <ScorePicker compact value={swipeScore} onChange={setSwipeScore} />
-                      </div>
-                      <button
-                        type="button"
-                        disabled={swipeScore === null}
-                        onClick={() => handleSwipeRate(swipeScore)}
-                        className="h-12 shrink-0 rounded-2xl bg-[#C85A32] px-4 text-sm font-extrabold text-white shadow-md transition hover:bg-[#b24d29] disabled:opacity-40 sm:px-6"
-                      >
-                        Valider
-                      </button>
-                    </div>
-                  )}
+                  />
                 </div>
               </div>
             ) : (
@@ -4444,8 +4410,8 @@ export default function App() {
                 {REFERENCE_FILMS.map((ref) => {
                   const inCatalog = findReferenceInCatalog(ref);
                   const status = referenceStatus[ref.titre]?.state;
-                  const maloLoved = inCatalog?.noteMalo === 'trop_bien';
-                  const momoLoved = inCatalog?.noteMomo === 'trop_bien';
+                  const maloLoved = (personScore(inCatalog, 'malo') ?? 0) >= 8.5;
+                  const momoLoved = (personScore(inCatalog, 'momo') ?? 0) >= 8.5;
                   const choice = (who, label, active) => (
                     <button
                       type="button"
@@ -4840,22 +4806,13 @@ export default function App() {
                   Qu’en avez-vous pensé ?
                 </h4>
 
-                <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-5">
                   {[
                     ['Malo', detailMaloScore, setDetailMaloScore],
                     ['Momo', detailMomoScore, setDetailMomoScore]
                   ].map(([name, value, setValue]) => (
                     <div key={name}>
-                      <ScorePicker label={name} value={value} onChange={setValue} />
-                      {value !== null && (
-                        <button
-                          type="button"
-                          onClick={() => setValue(null)}
-                          className="mt-1 text-[11px] font-bold text-[#8a8a8a] hover:text-[#ffffff]"
-                        >
-                          Retirer la note
-                        </button>
-                      )}
+                      <ScoreButtons label={name} value={value} onPick={setValue} />
                     </div>
                   ))}
                 </div>

@@ -74,42 +74,39 @@ export function ScoreBadge({ item, who, prefix }) {
   );
 }
 
-// Sélecteur de note : un curseur de 0 à 10 par demi-points, avec la note en
-// grand. Assez haut pour le pouce sur mobile.
-export function ScorePicker({ value, onChange, compact = false, label }) {
-  const shown = value ?? 7;
+// Note en un clic : 11 boutons de 0 à 10. Sur mobile, deux rangées
+// (0–5 et 6–10) pour garder des cibles assez grandes pour le pouce.
+export function ScoreButtons({ value, onPick, label, extra }) {
   return (
-    <div className={`bf-score ${compact ? 'bf-score--compact' : ''}`}>
-      <div className="bf-score__head">
-        {label && <span className="bf-score__who">{label}</span>}
-        <span className="bf-score__value" style={{ color: value === null || value === undefined ? '#737373' : scoreColor(shown) }}>
-          {value === null || value === undefined ? '–' : formatScore(shown)}
-          <small>/10</small>
-        </span>
-        <span className="bf-score__label">
-          {value === null || value === undefined ? 'Glissez pour noter' : scoreLabel(shown)}
-        </span>
-      </div>
-      <input
-        type="range"
-        min="0"
-        max="10"
-        step="0.5"
-        value={shown}
-        aria-label={label ? `Note de ${label} sur 10` : 'Note sur 10'}
-        aria-valuetext={`${formatScore(shown)} sur 10`}
-        onChange={(event) => onChange(Number(event.target.value))}
-        onPointerDown={() => {
-          if (value === null || value === undefined) onChange(shown);
-        }}
-        className="bf-score__range"
-        style={{ '--bf-score-fill': `${shown * 10}%`, '--bf-score-color': scoreColor(shown) }}
-      />
-      {!compact && (
-        <div className="bf-score__ticks" aria-hidden="true">
-          <span>0</span><span>2,5</span><span>5</span><span>7,5</span><span>10</span>
+    <div className="bf-score">
+      {label && (
+        <div className="bf-score__head">
+          <span className="bf-score__who">{label}</span>
+          <span className="bf-score__label">
+            {value === null || value === undefined ? 'Pas encore noté' : `${formatScore(value)}/10 • ${scoreLabel(value)}`}
+          </span>
         </div>
       )}
+      <div className={`bf-score__grid ${extra ? 'bf-score__grid--extra' : ''}`} role="group" aria-label={label ? `Note de ${label} sur 10` : 'Note sur 10'}>
+        {Array.from({ length: 11 }, (_, score) => {
+          const active = value === score;
+          return (
+            <button
+              key={score}
+              type="button"
+              aria-pressed={active}
+              aria-label={`${score} sur 10, ${scoreLabel(score)}`}
+              title={scoreLabel(score)}
+              onClick={() => onPick(active && label ? null : score)}
+              className={`bf-score__btn ${active ? 'is-active' : ''}`}
+              style={{ '--bf-score-color': scoreColor(score) }}
+            >
+              {score}
+            </button>
+          );
+        })}
+        {extra}
+      </div>
     </div>
   );
 }
