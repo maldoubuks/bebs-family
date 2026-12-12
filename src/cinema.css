@@ -1486,7 +1486,8 @@ textarea {
 .bf-score__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.75rem; font-weight: 700; color: #a3a3a3; }
 .bf-score__grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.3rem; }
 .bf-score__btn {
-  height: 2.1rem;
+  height: 2.75rem;
+  min-height: 0;
   border: 1px solid #3a3a3a;
   border-radius: 0.6rem;
   background: #242424;
@@ -1503,7 +1504,8 @@ textarea {
 .bf-score__btn.is-active { border-color: var(--bf-score-color); background: var(--bf-score-color); color: #141414; }
 .bf-score__btn:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }
 .bf-score__other {
-  height: 2.1rem;
+  height: 2.75rem;
+  min-height: 0;
   border: 1px solid #3a3a3a;
   border-radius: 0.6rem;
   background: transparent;
@@ -1518,6 +1520,10 @@ textarea {
 @media (min-width: 640px) {
   .bf-score__grid { grid-template-columns: repeat(11, minmax(0, 1fr)); }
   .bf-score__grid--extra { grid-template-columns: repeat(11, minmax(0, 1fr)) auto; }
-  .bf-score__btn, .bf-score__other { height: 2.6rem; }
+  .bf-score__btn, .bf-score__other { height: 2.75rem; }
   .bf-score__other { padding: 0 0.9rem; }
 }
+
+/* Critiquer : « Vu / Pas vu » puis la note, dans la même hauteur. */
+.bf-rate-area { height: calc(2 * 2.75rem + 0.3rem); }
+@media (min-width: 640px) { .bf-rate-area { height: 2.75rem; } }

@@ -4319,19 +4319,46 @@ export default function App() {
                 <div className="mt-3 shrink-0 border-t border-[#F0E9DF] px-5 pb-5 pt-3 sm:px-7">
                   <div className="mb-2 flex h-5 items-center justify-between">
                     <span className="text-xs font-black uppercase tracking-wider text-[#C85A32]">
-                      {voterMode === 'both' ? 'Votre note' : voterMode === 'malo' ? 'Note de Malo' : 'Note de Momo'}
+                      {swipeStep === 'ask'
+                        ? 'Vous l’avez déjà vu ?'
+                        : voterMode === 'both' ? 'Votre note' : voterMode === 'malo' ? 'Note de Malo' : 'Note de Momo'}
                     </span>
-                    <span className="text-[11px] font-bold text-[#8a8a8a]">Un clic suffit</span>
-                  </div>
-                  <ScoreButtons
-                    value={null}
-                    onPick={(score) => handleSwipeRate(score)}
-                    extra={(
-                      <button type="button" onClick={handleMarkNotSeen} className="bf-score__other">
-                        Pas vu
-                      </button>
+                    {swipeStep !== 'ask' && (
+                      <span className="text-[11px] font-bold text-[#8a8a8a]">Un clic suffit</span>
                     )}
-                  />
+                  </div>
+                  <div className="bf-rate-area">
+                    {swipeStep === 'ask' ? (
+                      <div className="grid h-full grid-cols-2 gap-3">
+                        <button
+                          type="button"
+                          onClick={handleMarkNotSeen}
+                          className="flex items-center justify-center gap-2 rounded-2xl border border-[#E8DFD3] bg-[#FAF6F0] px-3 text-sm font-extrabold text-[#2B2620] transition hover:border-[#C85A32]"
+                        >
+                          <ArrowRight className="h-5 w-5 text-[#7A7167]" />
+                          Pas vu
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSwipeStep('rate')}
+                          className="flex items-center justify-center gap-2 rounded-2xl bg-[#C85A32] px-3 text-sm font-extrabold text-white shadow-md transition hover:bg-[#b24d29]"
+                        >
+                          <CheckCircle2 className="h-5 w-5" />
+                          Déjà vu
+                        </button>
+                      </div>
+                    ) : (
+                      <ScoreButtons
+                        value={null}
+                        onPick={(score) => handleSwipeRate(score)}
+                        extra={(
+                          <button type="button" onClick={() => setSwipeStep('ask')} aria-label="Retour à Vu / Pas vu" className="bf-score__other">
+                            Retour
+                          </button>
+                        )}
+                      />
+                    )}
+                  </div>
                 </div>
               </div>
             ) : (
