@@ -367,8 +367,13 @@ export const pickTonight = (candidates, profile) => {
     picks.push(take(mine, 'Pile vos goûts', reason || `Ce qui colle le mieux à vos avis • ${ratingLine(mine)}`));
   }
 
+  // Un titre que vous aviez envie de voir et qui colle aux réponses du soir
+  // prend la 3e place : c'est votre envie, elle passe avant le pari.
+  const wanted = pool.find((item) => !used.has(item.id) && isWanted(item));
+  if (wanted) picks.push(take(wanted, 'Vous en aviez envie', `Vous l’aviez mis de côté • ${ratingLine(wanted)}`));
+
   // Le pari : très bien noté, ni proche ni éloigné de vos habitudes.
-  const bet = pool
+  const bet = wanted ? null : pool
     .filter((item) => !used.has(item.id) && item.tonight.quality >= 7.2 && Math.abs(item.tonight.taste) <= 3)
     .sort((a, b) => b.tonight.quality + b.tonight.refine / 2 - (a.tonight.quality + a.tonight.refine / 2))[0]
     || pool.find((item) => !used.has(item.id));

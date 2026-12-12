@@ -3931,6 +3931,8 @@ export default function App() {
                   }
                   if (seenTitles.has(full.titre.toLowerCase().trim())) return null;
                   const inCatalog = catalog.find((entry) => entry.tmdbId === full.tmdbId && entry.tmdbMediaType === full.tmdbMediaType);
+                  // « Pas pour nous » ne revient jamais par la recherche TMDB.
+                  if (inCatalog && isNotForUs(inCatalog)) return null;
                   return {
                     ...full,
                     ...(inCatalog || {}),
@@ -3953,8 +3955,12 @@ export default function App() {
               .filter((item) => {
                 const mType = item.type === 'Série' ? 'tv' : 'movie';
                 const [minVote, minCount] = qualityFor(moodValues, mType);
-                if (!item.tmdbVote || item.tmdbVote < minVote) return false;
-                if (item.tmdbVoteCount && item.tmdbVoteCount < minCount) return false;
+                // Vous avez dit en avoir envie : pas de seuil de note, votre
+                // envie vaut garantie. Le reste (envie du soir, durée…) s'applique.
+                if (!isWanted(item)) {
+                  if (!item.tmdbVote || item.tmdbVote < minVote) return false;
+                  if (item.tmdbVoteCount && item.tmdbVoteCount < minCount) return false;
+                }
                 const formats = answersToUse.format || [];
                 if (formats.length > 0 && !formats.includes('ALL')) {
                   const formatAllowed =
@@ -4008,7 +4014,7 @@ export default function App() {
             // Les 12 premiers selon vos goûts : note AlloCiné, et on écarte les navets.
             const ranked = [...unique].sort((a, b) => b.tonight.total - a.tonight.total);
             const checked = await Promise.all(ranked.slice(0, 12).map(fetchAllocine));
-            const finalPool = [...checked, ...ranked.slice(12)].filter((item) => !isFlop(item));
+            const finalPool = [...checked, ...ranked.slice(12)].filter((item) => isWanted(item) || !isFlop(item));
             setQuizResults(pickTonight(finalPool, tasteProfile));
             setQuizLoading(false);
           };
