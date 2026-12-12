@@ -1,0 +1,27 @@
+# Bebs Family
+
+Netflix-style app for Malo & Momo to pick, rate and track films and series. React 18 + Vite, Firebase (Firestore), TMDB. Deployed on Vercel: https://bebs-cine-family.vercel.app
+
+## UX principles (always apply)
+
+- Pick the simplest, prettiest and most accessible solution, and the smartest one: fewest taps, nothing to learn.
+- Be logical and follow the conventions of the platform people already know:
+  - Navigation controls (Back, Cancel) sit apart from the choices, at the bottom or top of the area, never mixed in with options like the rating buttons.
+  - Every step that opens or goes deeper must be undoable with the phone's / browser's back gesture as well as an on-screen Back button.
+  - Escape closes what is open.
+- One tap for repeated actions (rating in series): no extra confirmation unless the action is destructive.
+- Buttons stay in the same place from one item or step to the next; nothing jumps.
+- Responsive on mobile and desktop: thumb-sized targets (at least 44 px), key content and actions above the fold, long text collapsed behind "Lire la suite".
+- Dark, streaming-style look; consistent with the existing components.
+
+## Data
+
+- Ratings are whole numbers from 0 to 10, stored as `scoreMalo` / `scoreMomo`. `noteMalo` / `noteMomo` (trop_bien…nul) are derived from them for filters and older reviews.
+- The recommendation engine (`src/tonight.js`, `computeDynamicEngine`) reads `personWeight` from `src/scores.jsx`. Any new review field must flow through the save path, backups (export/import), and the engine.
+
+## Workflow
+
+- Commit and push directly to `main` (no branches, no PRs). Vercel deploys on push.
+- After each deploy, check the live site before saying it's done.
+- Test write actions locally with `?local=1` (dev only). Never write test data to the shared Firestore.
+- `package-lock.json` is not committed.

@@ -2629,6 +2629,45 @@ export default function App() {
     setSwipeSynopsisOpen(false);
   }, [currentSwipeCard?.id]);
 
+  // Étape « note » : le retour du téléphone / navigateur (et Échap) revient à
+  // « Vu / Pas vu » au lieu de quitter la page.
+  const swipeStepRef = useRef(swipeStep);
+  const ignoreNextPop = useRef(false);
+  useEffect(() => {
+    swipeStepRef.current = swipeStep;
+  }, [swipeStep]);
+  useEffect(() => {
+    const onPop = () => {
+      if (ignoreNextPop.current) {
+        ignoreNextPop.current = false;
+        return;
+      }
+      if (swipeStepRef.current === 'rate') setSwipeStep('ask');
+    };
+    const onKey = (event) => {
+      if (event.key === 'Escape' && swipeStepRef.current === 'rate' && !selectedItem) leaveRateStep();
+    };
+    window.addEventListener('popstate', onPop);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      window.removeEventListener('keydown', onKey);
+    };
+  });
+
+  const enterRateStep = () => {
+    window.history.pushState({ bfRate: true }, '');
+    setSwipeStep('rate');
+  };
+
+  const leaveRateStep = () => {
+    if (window.history.state?.bfRate) {
+      ignoreNextPop.current = true;
+      window.history.back();
+    }
+    setSwipeStep('ask');
+  };
+
   useEffect(() => {
     if (activeTab !== 'calibrate') return undefined;
     const measure = () => {
@@ -4327,36 +4366,39 @@ export default function App() {
                       <span className="text-[11px] font-bold text-[#8a8a8a]">Un clic suffit</span>
                     )}
                   </div>
-                  <div className="bf-rate-area">
+                  <div className={`bf-rate-area ${swipeStep === 'ask' ? '' : 'bf-rate-area--rate'}`}>
                     {swipeStep === 'ask' ? (
                       <div className="grid h-full grid-cols-2 gap-3">
                         <button
                           type="button"
                           onClick={handleMarkNotSeen}
-                          className="flex items-center justify-center gap-2 rounded-2xl border border-[#E8DFD3] bg-[#FAF6F0] px-3 text-sm font-extrabold text-[#2B2620] transition hover:border-[#C85A32]"
+                          className="flex items-center justify-center gap-2 rounded-2xl border border-[#E8DFD3] bg-[#FAF6F0] px-3 text-base font-extrabold text-[#2B2620] transition hover:border-[#C85A32]"
                         >
                           <ArrowRight className="h-5 w-5 text-[#7A7167]" />
                           Pas vu
                         </button>
                         <button
                           type="button"
-                          onClick={() => setSwipeStep('rate')}
-                          className="flex items-center justify-center gap-2 rounded-2xl bg-[#C85A32] px-3 text-sm font-extrabold text-white shadow-md transition hover:bg-[#b24d29]"
+                          onClick={enterRateStep}
+                          className="flex items-center justify-center gap-2 rounded-2xl bg-[#C85A32] px-3 text-base font-extrabold text-white shadow-md transition hover:bg-[#b24d29]"
                         >
                           <CheckCircle2 className="h-5 w-5" />
                           Déjà vu
                         </button>
                       </div>
                     ) : (
-                      <ScoreButtons
-                        value={null}
-                        onPick={(score) => handleSwipeRate(score)}
-                        extra={(
-                          <button type="button" onClick={() => setSwipeStep('ask')} aria-label="Retour à Vu / Pas vu" className="bf-score__other">
-                            Retour
-                          </button>
-                        )}
-                      />
+                      <>
+                        <ScoreButtons
+                          value={null}
+                          onPick={(score) => {
+                            leaveRateStep();
+                            handleSwipeRate(score);
+                          }}
+                        />
+                        <button type="button" onClick={leaveRateStep} className="bf-rate-back">
+                          ← Retour
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>

@@ -1524,6 +1524,20 @@ textarea {
   .bf-score__other { padding: 0 0.9rem; }
 }
 
-/* Critiquer : « Vu / Pas vu » puis la note, dans la même hauteur. */
-.bf-rate-area { height: calc(2 * 2.75rem + 0.3rem); }
-@media (min-width: 640px) { .bf-rate-area { height: 2.75rem; } }
+/* Critiquer : « Vu / Pas vu » puis la note, dans la même hauteur.
+   Le retour est sous les notes, jamais au milieu. */
+.bf-rate-area { height: calc(2 * 2.75rem + 0.3rem + 0.5rem + 2.5rem); }
+.bf-rate-area--rate { display: flex; flex-direction: column; gap: 0.5rem; }
+.bf-rate-back {
+  height: 2.5rem;
+  border: 0;
+  border-radius: 0.75rem;
+  background: transparent;
+  color: #a3a3a3;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+.bf-rate-back:hover { background: #242424; color: #ffffff; }
+@media (min-width: 640px) { .bf-rate-area { height: calc(2.75rem + 0.5rem + 2.5rem); } }
