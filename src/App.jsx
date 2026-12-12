@@ -288,7 +288,7 @@ function isEligibleTmdbCandidate(item) {
   // Les séries françaises ont peu d'avis sur TMDB, même excellentes
   // (Désenchantées) : peu d'avis suffisent, mais la note doit être plus haute.
   const frenchSeries = isSeries && String(item?.original_language || item?.originalLanguage || '').startsWith('fr');
-  if (frenchSeries) return hasModernRelease(item) && ((rating >= 7 && voteCount >= 12) || (rating >= 7.5 && voteCount >= 5));
+  if (frenchSeries) return hasModernRelease(item) && ((rating >= 7 && voteCount >= 12) || (rating >= 7.5 && voteCount >= 8));
   // Films français : aussi peu notés sur TMDB, 30 avis suffisent.
   const frenchMovie = !isSeries && String(item?.original_language || item?.originalLanguage || '').startsWith('fr');
   if (frenchMovie) return hasModernRelease(item) && rating >= 6.3 && voteCount >= 30;
@@ -1744,7 +1744,7 @@ export default function App() {
       const tmdbVote = d.vote_average ? Number(d.vote_average.toFixed(1)) : 0;
       const tmdbVoteCount = Number(d.vote_count) || 0;
       const frenchSeries = mediaType === 'tv' && String(d.original_language || '').startsWith('fr');
-      const minimumVotes = frenchSeries ? (tmdbVote >= 7.5 ? 5 : 12) : mediaType === 'tv' ? 40 : 80;
+      const minimumVotes = frenchSeries ? (tmdbVote >= 7.5 ? 8 : 12) : mediaType === 'tv' ? 40 : 80;
       if (
         !skipQuality && (
         !Number.isInteger(annee) ||
@@ -2185,7 +2185,7 @@ export default function App() {
         const params = new URLSearchParams({
           api_key: key, language: 'fr-FR', watch_region: 'FR', with_original_language: 'fr',
           sort_by: 'vote_average.desc', 'vote_count.gte': '12', 'vote_average.gte': '7.2',
-          'first_air_date.gte': `${MINIMUM_RELEASE_YEAR}-01-01`, without_genres: '16,10764,10767,10763',
+          'first_air_date.gte': `${MINIMUM_RELEASE_YEAR}-01-01`, without_genres: '16,99,10764,10767,10763',
           with_watch_monetization_types: 'flatrate|free|ads'
         });
         const pages = await Promise.all([1, 2].map(async (page) => {
@@ -2206,7 +2206,7 @@ export default function App() {
       // 2. On garde les plus soutenus, puis on vérifie fiche, plateforme et goûts.
       const shortlist = [...pool.entries()]
         .sort((a, b) => b[1].weight - a[1].weight)
-        .slice(0, quantity * 3);
+        .slice(0, quantity * 5);
       const scored = [];
       let nextIndex = 0;
       const workers = Array.from({ length: 6 }, async () => {
@@ -2221,7 +2221,9 @@ export default function App() {
             // un genre « moyen » pour vous ne doit pas bloquer une reco
             // venue d'un film adoré.
             if (taste < -3) continue;
-            scored.push({ docId, full, info, total: taste + info.weight });
+            // Vos goûts d'abord : le soutien des recommandations TMDB est plafonné
+            // pour qu'une série très « recommandée » ne passe pas devant.
+            scored.push({ docId, full, info, total: taste * 1.5 + Math.min(info.weight, 3) });
           } catch (err) {
             console.error(`Unable to check ${docId}:`, err);
           }
@@ -2231,7 +2233,20 @@ export default function App() {
       await Promise.all(workers);
 
       // 3. Les meilleurs entrent, avec leur raison.
-      const chosen = scored.sort((a, b) => b.total - a.total).slice(0, quantity);
+      // Variété : au plus 2 titres inspirés du même coup de cœur, et peu de
+      // documentaires (un documentaire adoré n'en appelle pas vingt).
+      const perSeed = new Map();
+      let docs = 0;
+      const maxDocs = 2;
+      const chosen = scored.sort((a, b) => b.total - a.total).filter(({ full, info }) => {
+        const seed = info.because[0] || 'pépite';
+        if ((perSeed.get(seed) || 0) >= 2) return false;
+        const isDoc = (full.genres || []).some((g) => /documentaire/i.test(g));
+        if (isDoc && docs >= maxDocs) return false;
+        if (isDoc) docs += 1;
+        perSeed.set(seed, (perSeed.get(seed) || 0) + 1);
+        return true;
+      }).slice(0, quantity);
       let addedCount = 0;
       for (const { docId, full, info } of chosen) {
         const title = full.titre.toLowerCase().trim();
@@ -2738,7 +2753,9 @@ export default function App() {
       .filter((item) => getAvailabilityProviders(item).some((provider) =>
         myPlatforms.includes(normalizePlatformName(provider.name))
       ));
-    const unseen = availableCatalog.filter((item) => item.statut !== 'vu');
+    // Téléréalité, talk-shows, infos : jamais recommandés.
+    const isShowTv = (item) => /reality|téléréalité|talk|news/i.test((item.genres || []).join(' '));
+    const unseen = availableCatalog.filter((item) => item.statut !== 'vu' && !isShowTv(item));
     // Même moteur que « Ce soir » : vos goûts (par rapport à votre moyenne)
     // + une note TMDB fiable. Une seule façon de juger un film dans l'app.
     const byMatch = (a, b) => b.scores.matchTotal - a.scores.matchTotal;
@@ -2748,9 +2765,14 @@ export default function App() {
     const take = (items, limit = 12) => {
       // Une seule fois la même saga par rangée (pas 4 « Apocalypse » d'affilée).
       const sagas = new Set();
-      const saga = (item) => String(item.titre || '').toLowerCase().split(/\s*[:,(–-]\s*/)[0].trim();
+      const saga = (item) => String(item.titre || '').toLowerCase().split(/\s*(?:[:,(–]|\s-\s|…)\s*/)[0].trim();
+      // Et pas plus de 3 documentaires ou dessins animés par rangée.
+      const capped = { documentaire: 0, animation: 0 };
       const picked = [...items].sort(byMatch).filter((item) => {
         if (shown.has(item.id) || sagas.has(saga(item))) return false;
+        const kind = ['documentaire', 'animation'].find((genre) => (item.genres || []).some((g) => g.toLowerCase() === genre));
+        if (kind && capped[kind] >= 3) return false;
+        if (kind) capped[kind] += 1;
         sagas.add(saga(item));
         return true;
       }).slice(0, limit);
@@ -2773,7 +2795,7 @@ export default function App() {
       { title: 'Comédies', items: take(unseen.filter((item) => isComedy(item, { strict: true }))) },
       { title: 'Histoires et émotions', items: take(genreMatch(['drame', 'romance', 'émotion'])) },
       { title: 'Suspense et enquêtes', items: take(genreMatch(['thriller', 'crime', 'mystère', 'policier', 'enquête'])) },
-      { title: 'Aventure et imaginaire', items: take(genreMatch(['aventure', 'action', 'science-fiction', 'fantastique', 'animation'])) },
+      { title: 'Aventure et imaginaire', items: take(genreMatch(['aventure', 'action', 'science-fiction', 'fantastique']).filter((item) => !(item.genres || []).some((g) => /animation|familial|kids/i.test(g)))) },
       { title: 'Séries à commencer', items: take(unseen.filter((item) => item.type === 'Série')) },
       { title: 'Films pour ce soir', items: take(unseen.filter((item) => item.type === 'Film')) },
       { title: 'Déjà vus', items: take(availableCatalog.filter((item) => item.statut === 'vu')) }
@@ -2964,10 +2986,13 @@ export default function App() {
     while (fresh.length) {
       // Le plus connu qui ne partage rien avec les trois cartes précédentes ;
       // à défaut, celui qui partage le moins.
+      // On ne cherche que parmi les 12 plus connus restants : sinon la
+      // variété l'emporte sur la notoriété et on tombe sur des titres obscurs.
       const overlap = (item) => tags(item).filter((tag) => recent.includes(tag)).length;
-      let index = fresh.findIndex((item) => overlap(item) === 0);
-      if (index < 0) {
-        index = fresh.reduce((bestIndex, item, i) => (overlap(item) < overlap(fresh[bestIndex]) ? i : bestIndex), 0);
+      const windowSize = Math.min(12, fresh.length);
+      let index = 0;
+      for (let i = 1; i < windowSize; i += 1) {
+        if (overlap(fresh[i]) < overlap(fresh[index])) index = i;
       }
       const [next] = fresh.splice(index, 1);
       kept.push(next.id);

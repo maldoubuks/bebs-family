@@ -112,11 +112,13 @@ const GENRE_ALIASES = {
   talk: 'talk-show'
 };
 export const genreKey = (genre) => GENRE_ALIASES[lower(genre)] || lower(genre);
+// Trop larges pour expliquer un choix : presque tout votre catalogue en a un.
+const BROAD_GENRES = new Set(['drame', 'comédie', 'cinéma français', 'série française', 'comédie française']);
 
-// Documentaires : la « distribution » est un narrateur, elle ne dit rien de
+// Documentaires et animation : la « distribution » est un narrateur ou une voix, elle ne dit rien de
 // vos goûts. Séries : le « réalisateur » est souvent un producteur.
 const peopleOf = (item) =>
-  (/documentaire/i.test((item.genres || []).join(' ')) ? [] : [
+  (/documentaire|animation/i.test((item.genres || []).join(' ')) ? [] : [
     item.type === 'Série' || item.tmdbMediaType === 'tv' ? null : item.realisateur,
     ...(item.casting || []).slice(0, 4)
   ])
@@ -191,7 +193,9 @@ export const buildTasteProfile = (catalog, overrides = {}) => {
   const all = catalog.map((item) => reactionWeight(item, personWeight)).filter((w) => w !== null);
   const baseline = all.length ? all.reduce((sum, w) => sum + w, 0) / all.length : 0;
   return {
-    genres: applyOverrides(average(genreSum, genreCount, 2, baseline), overrides.genres, 'genres'),
+    // Lissage fort : 3 documentaires adorés ne doivent pas peser plus que
+    // 108 drames. Il faut beaucoup de titres pour qu'un genre décolle.
+    genres: applyOverrides(average(genreSum, genreCount, 8, baseline), overrides.genres, 'genres'),
     // Une personne ne compte qu'à partir de 2 titres notés : un seul film
     // raté ne doit pas suffire à bannir une actrice.
     people: applyOverrides(average(peopleSum, peopleCount, 2, baseline, 2), overrides.people, 'people'),
@@ -235,15 +239,18 @@ export const tasteReason = (item, profile) => {
     const isFilm = (entry) => entry.type !== 'Série' && entry.tmdbMediaType !== 'tv';
     const director = isFilm(loved) && isFilm(item) && loved.realisateur && item.realisateur && lower(loved.realisateur) === lower(item.realisateur);
     const sharedCast = itemPeople.filter((name) => lovedPeople.includes(name) && name !== item.realisateur);
-    const sharedGenres = (loved.genres || []).filter((genre) => itemGenres.has(genreKey(genre))).length;
+    const shared = [...new Set((loved.genres || []).map(genreKey))].filter((genre) => itemGenres.has(genre));
+    const sharedGenres = shared.length;
+    // « Dans l'esprit de » demande au moins un genre précis en commun.
+    const specificShared = shared.filter((genre) => !BROAD_GENRES.has(genre)).length;
     const sameOrigin = isFrenchTitle(loved) === isFrenchTitle(item) ? 1 : 0;
     const score = (director ? 6 : 0) + sharedCast.length * 4 + sharedGenres + sameOrigin;
-    if (!best || score > best.score) best = { score, loved, director, sharedCast, sharedGenres };
+    if (!best || score > best.score) best = { score, loved, director, sharedCast, sharedGenres, specificShared };
   });
   if (!best || best.score < 2) return null;
   if (best.director) return `Même réalisateur que « ${best.loved.titre} », que vous avez adoré`;
   if (best.sharedCast.length) return `Avec ${best.sharedCast[0]}, comme dans « ${best.loved.titre} »`;
-  if (best.sharedGenres < 2) return null;
+  if (best.sharedGenres < 2 || best.specificShared < 1) return null;
   return `Dans l’esprit de « ${best.loved.titre} », que vous avez adoré`;
 };
 
@@ -255,7 +262,7 @@ export const whyFor = (item, profile) => {
   if (fromLoved) return fromLoved;
   const liked = (item.genres || [])
     .map((genre) => [genreKey(genre), profile.genres[genreKey(genre)] || 0])
-    .filter(([, value]) => value >= 0.25)
+    .filter(([genre, value]) => value >= 0.15 && !BROAD_GENRES.has(genre))
     .sort((a, b) => b[1] - a[1])[0];
   return liked ? `Vous aimez : ${lower(liked[0])}` : null;
 };
@@ -349,6 +356,9 @@ const ratingLine = (item) => {
 // envies cochées n'est jamais proposé.
 export const fitsMoods = (item, moodValues) => {
   if (!moodValues.length) return true;
+  // Un documentaire n'est ni une comédie, ni un thriller, ni « émotion » :
+  // seule « Histoire vraie » (via TMDB) peut en proposer.
+  if (/documentaire/.test(genreText(item)) && !(item.matchedMood === 'true_story' && moodValues.includes('true_story'))) return false;
   if (item.matchedMood && moodValues.includes(item.matchedMood)
     && (!TONIGHT_MOOD_MAP[item.matchedMood]?.isComedy || isComedy(item))) return true;
   const text = genreText(item);
