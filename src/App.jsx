@@ -61,6 +61,7 @@ import {
   clearTonightPick,
   REFERENCE_FILMS
 } from './tonight';
+import { ScorePicker, ScoreBadge, personScore, personWeight, scoreFields, scoreLabel, formatScore } from './scores.jsx';
 
 // ============================================================================
 // 1. CONFIGURATION FIREBASE & CLÉ API TMDB OFFICIELLE BEBS FAMILY
@@ -796,8 +797,8 @@ function computeDynamicEngine(catalog) {
   let countWeight = 0;
 
   watched.forEach((item) => {
-    const wMalo = item.noteMalo && REACTION_MAP[item.noteMalo] ? REACTION_MAP[item.noteMalo].weight : null;
-    const wMomo = item.noteMomo && REACTION_MAP[item.noteMomo] ? REACTION_MAP[item.noteMomo].weight : null;
+    const wMalo = personWeight(item, 'malo');
+    const wMomo = personWeight(item, 'momo');
 
     const validWeights = [wMalo, wMomo].filter((v) => v !== null);
     if (validWeights.length === 0) return;
@@ -1358,6 +1359,7 @@ export default function App() {
   });
   const [swipeStep, setSwipeStep] = useState('ask');
   const [swipeSynopsisOpen, setSwipeSynopsisOpen] = useState(false);
+  const [swipeScore, setSwipeScore] = useState(null);
   const [swipeCardHeight, setSwipeCardHeight] = useState(null);
   const swipeCardRef = useRef(null);
   const [skippedIds, setSkippedIds] = useState([]);
@@ -1365,8 +1367,8 @@ export default function App() {
 
   // Modale Fiche Détaillée façon CinéFamille
   const [selectedItem, setSelectedItem] = useState(null);
-  const [detailMaloNote, setDetailMaloNote] = useState('');
-  const [detailMomoNote, setDetailMomoNote] = useState('');
+  const [detailMaloScore, setDetailMaloScore] = useState(null);
+  const [detailMomoScore, setDetailMomoScore] = useState(null);
   const [detailComment, setDetailComment] = useState('');
   const [showTrailer, setShowTrailer] = useState(false);
   const [isEnrichingModal, setIsEnrichingModal] = useState(false);
@@ -2214,8 +2216,8 @@ export default function App() {
 
   const openDetailModal = async (item, shouldRefresh = true) => {
     setSelectedItem(item);
-    setDetailMaloNote(item.noteMalo || '');
-    setDetailMomoNote(item.noteMomo || '');
+    setDetailMaloScore(personScore(item, 'malo'));
+    setDetailMomoScore(personScore(item, 'momo'));
     setDetailComment(item.commentaire || '');
     setShowTrailer(false);
     setEpisodeRows([]);
@@ -2338,11 +2340,11 @@ export default function App() {
 
   const handleSaveDetailModal = async () => {
     if (!selectedItem) return;
-    const hasVote = Boolean(detailMaloNote || detailMomoNote);
+    const hasVote = detailMaloScore !== null || detailMomoScore !== null;
     const updates = {
       statut: hasVote ? 'vu' : 'pas_vu',
-      noteMalo: detailMaloNote || null,
-      noteMomo: detailMomoNote || null,
+      ...scoreFields('malo', detailMaloScore),
+      ...scoreFields('momo', detailMomoScore),
       commentaire: detailComment.trim()
     };
 
@@ -2576,15 +2578,14 @@ export default function App() {
     setTonightPick(null);
   };
 
-  const handleTonightFeedback = async (reactionId) => {
+  const [followUpScore, setFollowUpScore] = useState(null);
+  const handleTonightFeedback = async (score) => {
     const item = tonightFollowUp;
-    if (!item) return;
+    if (!item || score === null) return;
     const updates = {
       statut: 'vu',
-      noteMalo: reactionId,
-      noteMomo: reactionId,
-      notSeenMaloAt: null,
-      notSeenMomoAt: null
+      ...scoreFields('malo', score),
+      ...scoreFields('momo', score)
     };
     try {
       setCatalog((prev) => {
@@ -2595,8 +2596,8 @@ export default function App() {
       if (user && !offlineMode) {
         await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family', item.id), updates);
       }
-      const reaction = REACTION_MAP[reactionId];
-      notify(`${reaction.emoji} Merci ! « ${item.titre} » : ${reaction.label}. Les prochaines idées en tiendront compte.`);
+      notify(`⭐ Merci ! « ${item.titre} » : ${formatScore(score)}/10. Les prochaines idées en tiendront compte.`);
+      setFollowUpScore(null);
       dismissTonightPick();
     } catch (err) {
       console.error('Unable to save tonight feedback:', err);
@@ -2625,6 +2626,7 @@ export default function App() {
   // l'en-tête, pour que les boutons restent au même endroit sans défiler.
   useEffect(() => {
     setSwipeSynopsisOpen(false);
+    setSwipeScore(null);
   }, [currentSwipeCard?.id]);
 
   useEffect(() => {
@@ -2687,22 +2689,14 @@ export default function App() {
     }
   };
 
-  const handleSwipeRate = async (reactionId) => {
-    if (!currentSwipeCard) return;
+  const handleSwipeRate = async (score) => {
+    if (!currentSwipeCard || score === null || score === undefined) return;
     const item = currentSwipeCard;
-    const updates = { statut: 'vu' };
-    if (voterMode === 'both') {
-      updates.noteMalo = reactionId;
-      updates.noteMomo = reactionId;
-      updates.notSeenMaloAt = null;
-      updates.notSeenMomoAt = null;
-    } else if (voterMode === 'malo') {
-      updates.noteMalo = reactionId;
-      updates.notSeenMaloAt = null;
-    } else {
-      updates.noteMomo = reactionId;
-      updates.notSeenMomoAt = null;
-    }
+    const updates = {
+      statut: 'vu',
+      ...(voterMode !== 'momo' ? scoreFields('malo', score) : {}),
+      ...(voterMode !== 'malo' ? scoreFields('momo', score) : {})
+    };
 
     try {
       setCatalog((prev) => {
@@ -2713,9 +2707,8 @@ export default function App() {
       if (user && !offlineMode) {
         await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family', item.id), updates);
       }
-      const r = REACTION_MAP[reactionId];
       setLastReview(item);
-      notify(`${r.emoji} Avis enregistré pour « ${item.titre} » : ${r.label}.`);
+      notify(`⭐ « ${item.titre} » : ${formatScore(score)}/10 (${scoreLabel(score)}).`);
     } catch (err) {
       console.error('Unable to save film rating:', err);
       setCatalog((prev) => prev.map((entry) => (entry.id === item.id ? item : entry)));
@@ -2734,6 +2727,8 @@ export default function App() {
       statut: item.statut ?? 'pas_vu',
       noteMalo: item.noteMalo ?? null,
       noteMomo: item.noteMomo ?? null,
+      scoreMalo: item.scoreMalo ?? null,
+      scoreMomo: item.scoreMomo ?? null,
       notSeenMaloAt: item.notSeenMaloAt ?? null,
       notSeenMomoAt: item.notSeenMomoAt ?? null
     };
@@ -3182,17 +3177,18 @@ export default function App() {
                       </p>
                     </div>
                   </div>
-                  <div className="flex flex-wrap gap-2">
-                    {REACTIONS.map((reaction) => (
-                      <button
-                        key={reaction.id}
-                        type="button"
-                        onClick={() => handleTonightFeedback(reaction.id)}
-                        className="rounded-full border border-white/15 bg-[#2a2a2a] px-3 py-1.5 text-sm font-bold text-white transition hover:border-white/40 hover:bg-[#333333]"
-                      >
-                        {reaction.emoji} {reaction.label}
-                      </button>
-                    ))}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="w-full min-w-[220px] sm:w-64">
+                      <ScorePicker compact value={followUpScore} onChange={setFollowUpScore} />
+                    </div>
+                    <button
+                      type="button"
+                      disabled={followUpScore === null}
+                      onClick={() => handleTonightFeedback(followUpScore)}
+                      className="rounded-full bg-[#ffffff] px-4 py-1.5 text-sm font-extrabold text-[#141414] hover:bg-[#e5e5e5] disabled:opacity-40"
+                    >
+                      Valider
+                    </button>
                     <button
                       type="button"
                       onClick={dismissTonightPick}
@@ -4203,8 +4199,8 @@ export default function App() {
                   <div className="border-t border-[#F0E9DF] bg-[#FAF6F0]/70 px-4 py-2.5">
                     {item.statut === 'vu' ? (
                       <div className="flex flex-wrap gap-1">
-                        <ReactionBadge reactionId={item.noteMalo} prefix="Malo" />
-                        <ReactionBadge reactionId={item.noteMomo} prefix="Momo" />
+                        <ScoreBadge item={item} who="malo" prefix="Malo" />
+                        <ScoreBadge item={item} who="momo" prefix="Momo" />
                       </div>
                     ) : (
                       <span className="text-[11px] font-bold text-[#7A7167] group-hover:text-[#C85A32]">
@@ -4356,17 +4352,18 @@ export default function App() {
                       </button>
                     </div>
                   ) : (
-                    <div className="grid h-16 grid-cols-5 gap-1.5 sm:gap-2">
-                      {REACTIONS.map((r) => (
-                        <button
-                          key={r.id}
-                          onClick={() => handleSwipeRate(r.id)}
-                          className={`flex flex-col items-center justify-center gap-0.5 rounded-2xl border px-1 transition active:scale-95 ${r.btnClass}`}
-                        >
-                          <span className="text-xl leading-none sm:text-2xl">{r.emoji}</span>
-                          <span className="text-[10px] font-extrabold leading-tight sm:text-xs">{r.label}</span>
-                        </button>
-                      ))}
+                    <div className="flex h-16 items-center gap-3">
+                      <div className="min-w-0 flex-1">
+                        <ScorePicker compact value={swipeScore} onChange={setSwipeScore} />
+                      </div>
+                      <button
+                        type="button"
+                        disabled={swipeScore === null}
+                        onClick={() => handleSwipeRate(swipeScore)}
+                        className="h-12 shrink-0 rounded-2xl bg-[#C85A32] px-4 text-sm font-extrabold text-white shadow-md transition hover:bg-[#b24d29] disabled:opacity-40 sm:px-6"
+                      >
+                        Valider
+                      </button>
                     </div>
                   )}
                 </div>
@@ -4843,46 +4840,24 @@ export default function App() {
                   Qu’en avez-vous pensé ?
                 </h4>
 
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div>
-                    <span className="mb-2 block text-xs font-extrabold text-[#2B2620]">Avis de Malo</span>
-                    <div className="flex flex-wrap gap-1.5">
-                      {REACTIONS.map((r) => (
+                <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                  {[
+                    ['Malo', detailMaloScore, setDetailMaloScore],
+                    ['Momo', detailMomoScore, setDetailMomoScore]
+                  ].map(([name, value, setValue]) => (
+                    <div key={name}>
+                      <ScorePicker label={name} value={value} onChange={setValue} />
+                      {value !== null && (
                         <button
-                          key={r.id}
                           type="button"
-                          onClick={() => setDetailMaloNote(detailMaloNote === r.id ? '' : r.id)}
-                          className={`rounded-xl border px-2.5 py-1.5 text-xs font-extrabold transition ${
-                            detailMaloNote === r.id
-                              ? 'border-[#C85A32] bg-[#C85A32] text-white'
-                              : 'border-[#E8DFD3] bg-white text-[#5C544B] hover:border-[#C85A32]'
-                          }`}
+                          onClick={() => setValue(null)}
+                          className="mt-1 text-[11px] font-bold text-[#8a8a8a] hover:text-[#ffffff]"
                         >
-                          {r.emoji} {r.label}
+                          Retirer la note
                         </button>
-                      ))}
+                      )}
                     </div>
-                  </div>
-
-                  <div>
-                    <span className="mb-2 block text-xs font-extrabold text-[#2B2620]">Avis de Momo</span>
-                    <div className="flex flex-wrap gap-1.5">
-                      {REACTIONS.map((r) => (
-                        <button
-                          key={r.id}
-                          type="button"
-                          onClick={() => setDetailMomoNote(detailMomoNote === r.id ? '' : r.id)}
-                          className={`rounded-xl border px-2.5 py-1.5 text-xs font-extrabold transition ${
-                            detailMomoNote === r.id
-                              ? 'border-[#3D6B52] bg-[#3D6B52] text-white'
-                              : 'border-[#E8DFD3] bg-white text-[#5C544B] hover:border-[#3D6B52]'
-                          }`}
-                        >
-                          {r.emoji} {r.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                  ))}
                 </div>
 
                 <div>

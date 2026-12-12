@@ -1,7 +1,7 @@
 // Moteur de « Ce soir » : envies, filtre « jamais déçus », goûts du couple
 // appris à partir de leurs avis, et sélection de 3 propositions expliquées.
 
-const REACTION_WEIGHTS = { trop_bien: 3, bien: 1.5, neutre: 0, pas_ouf: -1.5, nul: -3 };
+import { personWeight } from './scores.jsx';
 
 // Seuils de qualité par défaut : note TMDB minimale et nombre d'avis minimal.
 const DEFAULT_QUALITY = { movie: [7.0, 400], tv: [7.5, 150] };
@@ -81,10 +81,10 @@ const peopleOf = (item) =>
     .map((name) => name.trim())
     .filter((name) => name && !/inconnu|non renseign/i.test(name));
 
+// Note sur 10 si elle existe (9/10 pèse bien plus que 6,5/10), sinon
+// l'ancienne réaction.
 const reactionWeight = (item) => {
-  const weights = [item.noteMalo, item.noteMomo]
-    .filter((note) => note in REACTION_WEIGHTS)
-    .map((note) => REACTION_WEIGHTS[note]);
+  const weights = [personWeight(item, 'malo'), personWeight(item, 'momo')].filter((w) => w !== null);
   if (!weights.length) return null;
   return weights.reduce((sum, w) => sum + w, 0) / weights.length;
 };
