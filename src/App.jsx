@@ -53,6 +53,8 @@ import {
   qualityFor,
   isFrenchTitle,
   isComedy,
+  fetchAllocine,
+  isFlop,
   buildTasteProfile,
   tasteScore,
   reliableRating,
@@ -1618,7 +1620,7 @@ export default function App() {
   const enrichedCatalog = useMemo(() => {
     return eligibleCatalog.map((item) => ({
       ...item,
-      scores: { matchTotal: (reliableRating(item) - 6.6) * 3 + tasteScore(item, tasteProfile) * 2 }
+      scores: { matchTotal: tasteScore(item, tasteProfile) * 2 + (reliableRating(item) - 6.6) * 0.3 }
     }));
   }, [eligibleCatalog, tasteProfile]);
 
@@ -3889,7 +3891,11 @@ export default function App() {
               }
             });
 
-            setQuizResults(pickTonight(unique, tasteProfile));
+            // Les 12 premiers selon vos goûts : note AlloCiné, et on écarte les navets.
+            const ranked = [...unique].sort((a, b) => b.tonight.total - a.tonight.total);
+            const checked = await Promise.all(ranked.slice(0, 12).map(fetchAllocine));
+            const finalPool = [...checked, ...ranked.slice(12)].filter((item) => !isFlop(item));
+            setQuizResults(pickTonight(finalPool, tasteProfile));
             setQuizLoading(false);
           };
 

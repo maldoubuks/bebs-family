@@ -218,7 +218,39 @@ export const reliableRating = (item) => {
 const formatCount = (count) =>
   count >= 1000 ? `${(count / 1000).toFixed(count >= 10000 ? 0 : 1).replace('.', ',')} k` : String(count);
 
+// AlloCiné (via whatson-api, gratuit, sans clé, ~40 requêtes/heure) :
+// mis en cache dans le navigateur pour ne pas redemander.
+const ALLOCINE_CACHE = 'bebs_family_allocine';
+export const fetchAllocine = async (item) => {
+  if (!item?.tmdbId || item.allocine !== undefined) return item;
+  const type = item.type === 'Série' || item.tmdbMediaType === 'tv' ? 'tvshow' : 'movie';
+  const key = `${type}-${item.tmdbId}`;
+  let cache = {};
+  try { cache = JSON.parse(localStorage.getItem(ALLOCINE_CACHE)) || {}; } catch { /* vide */ }
+  if (key in cache) return { ...item, allocine: cache[key] };
+  try {
+    const res = await fetch(`https://whatson-api.onrender.com/?tmdbId=${item.tmdbId}&item_type=${type}`);
+    if (!res.ok) return item;
+    const a = (await res.json()).results?.[0]?.allocine;
+    const value = a?.users_rating ? { users: a.users_rating, count: a.users_rating_count || 0, critics: a.critics_rating || null, url: a.url } : null;
+    cache[key] = value;
+    try { localStorage.setItem(ALLOCINE_CACHE, JSON.stringify(cache)); } catch { /* plein */ }
+    return { ...item, allocine: value };
+  } catch {
+    return item;
+  }
+};
+
+// Navet : AlloCiné spectateurs sous 2,8/5 (assez d'avis), sinon TMDB faible.
+export const isFlop = (item) => {
+  const a = item.allocine;
+  if (a?.users && a.count >= 20) return a.users < 2.8;
+  return Number(item.tmdbVote) > 0 && reliableRating(item) < 6.2;
+};
+
 const ratingLine = (item) => {
+  const a = item.allocine;
+  if (a?.users) return `AlloCiné ${a.users.toFixed(1).replace('.', ',')}/5 spectateurs${a.critics ? ` • ${a.critics.toFixed(1).replace('.', ',')}/5 presse` : ''}`;
   const vote = Number(item.tmdbVote);
   if (!vote) return 'Très bien noté';
   const count = Number(item.tmdbVoteCount) || 0;
@@ -267,15 +299,14 @@ export const refineFit = (item, answers = {}) => {
   return bonus;
 };
 
-// Vos propres notes d'abord : les avis du public (TMDB, peu fiables pour le
-// cinéma français) ne servent que de garde-fou. (8,4/10 vaut +5, un titre très
-// proche de vos goûts jusqu'à +32, une réponse « Affiner » +3 à +8.)
+// Classement selon VOS notes uniquement. Les avis du public ne servent qu'à
+// écarter les navets (isFlop) et à départager deux titres à égalité (0,3/pt).
 export const scoreTonight = (item, profile, moodValues, answers = {}) => {
   const quality = reliableRating(item);
   const taste = tasteScore(item, profile);
   const refine = refineFit(item, answers);
   const prior = !moodValues.length && isFrenchTitle(item) && /comédie/.test(genreText(item)) ? 2 : 0;
-  return { quality, taste, refine, total: (quality - 6.6) * 3 + taste * 2 + refine + prior };
+  return { quality, taste, refine, total: taste * 2 + refine + prior + (quality - 6.6) * 0.3 };
 };
 
 // 3 propositions : la valeur sûre, pile vos goûts, le pari. Le reste suit,
@@ -291,9 +322,9 @@ export const pickTonight = (candidates, profile) => {
   // On choisit parmi les mieux classés pour vos réponses, pas dans toute la liste.
   const head = pool.slice(0, Math.max(8, Math.ceil(pool.length / 3)));
 
-  const sure = [...head]
-    .filter((item) => item.tonight.taste >= 0)
-    .sort((a, b) => b.tonight.quality - a.tonight.quality)[0] || head[0];
+  // Valeur sûre : votre meilleur classement parmi les titres que le public
+  // aime aussi (aucun navet n'arrive jusqu'ici).
+  const sure = head.find((item) => item.tonight.quality >= 7.2) || head[0];
   if (sure) picks.push(take(sure, 'La valeur sûre', ratingLine(sure)));
 
   const mine = head.filter((item) => !used.has(item.id)).sort((a, b) => b.tonight.taste - a.tonight.taste)[0];
