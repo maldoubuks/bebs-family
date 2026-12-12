@@ -190,8 +190,9 @@ const STREAMING_PLATFORMS = [
 
 const getPlatformLabel = (id) => STREAMING_PLATFORMS.find((entry) => entry.id === id)?.label || id;
 
-const DEFAULT_MY_PLATFORMS = ['Disney+', 'Prime Video', 'Canal+', 'Netflix', 'Apple TV+', 'Ciné+ OCS'];
-const MY_PLATFORMS_PREF_VERSION = 2;
+// Les plateformes gratuites françaises sont toujours accessibles : incluses d'office.
+const DEFAULT_MY_PLATFORMS = ['Disney+', 'Prime Video', 'Canal+', 'Netflix', 'Apple TV+', 'Ciné+ OCS', 'France.tv', 'Arte', 'TF1+', 'M6+'];
+const MY_PLATFORMS_PREF_VERSION = 3;
 
 function getInitialMyPlatforms() {
   try {
@@ -1031,7 +1032,11 @@ function getWatchUrl(platformName, item) {
     netflix: `https://www.netflix.com/search?q=${q}`,
     'prime video': `https://www.primevideo.com/search?phrase=${q}`,
     'disney+': `https://www.disneyplus.com/search?q=${q}`,
-    'apple tv+': `https://tv.apple.com/fr/search?term=${q}`
+    'apple tv+': `https://tv.apple.com/fr/search?term=${q}`,
+    'france.tv': `https://www.france.tv/recherche/?q=${q}`,
+    arte: `https://www.arte.tv/fr/search/?q=${q}`,
+    'tf1+': `https://www.tf1.fr/recherche?q=${q}`,
+    'm6+': `https://www.m6.fr/recherche?q=${q}`
   };
   const direct = searchUrls[platformName.toLowerCase()];
   if (direct) return direct;
@@ -1613,7 +1618,7 @@ export default function App() {
   const enrichedCatalog = useMemo(() => {
     return eligibleCatalog.map((item) => ({
       ...item,
-      scores: { matchTotal: (reliableRating(item) - 6.6) * 5 + tasteScore(item, tasteProfile) * 1.2 }
+      scores: { matchTotal: (reliableRating(item) - 6.6) * 3 + tasteScore(item, tasteProfile) * 2 }
     }));
   }, [eligibleCatalog, tasteProfile]);
 
@@ -3793,8 +3798,12 @@ export default function App() {
 
                 const fullItems = await Promise.all(hits.slice(0, 40).map(async (hit) => {
                   const full = await fetchFullTmdbItem(hit.id, hit.media_type, tmdbApiKey);
-                  if (!full || !hasNoCostOffer(full)) return null;
-                  if (onlyMine && myPlatforms.length > 0) {
+                  if (!full) return null;
+                  // Série française sans plateforme connue de TMDB (souvent
+                  // france.tv, Arte…) : on la garde, le bouton cherchera où la voir.
+                  const frenchSeriesUnknown = hit.media_type === 'tv' && String(full.originalLanguage || '').startsWith('fr') && !hasNoCostOffer(full);
+                  if (!frenchSeriesUnknown && !hasNoCostOffer(full)) return null;
+                  if (!frenchSeriesUnknown && onlyMine && myPlatforms.length > 0) {
                     const hasMySubscription = (full.disponibilite.included || []).some((provider) =>
                       myPlatforms.some(
                         (myPlatform) => normalizePlatformName(provider.name).toLowerCase() === myPlatform.toLowerCase()
@@ -3956,9 +3965,9 @@ export default function App() {
             const provider = getAvailabilityProviders(item).find((entry) =>
               myPlatforms.includes(normalizePlatformName(entry.name))
             ) || getAvailabilityProviders(item)[0];
-            if (provider) {
-              window.open(getWatchUrl(normalizePlatformName(provider.name), item), '_blank', 'noopener');
-            }
+            // Sans plateforme connue (séries françaises souvent sur france.tv),
+            // on cherche sur france.tv plutôt que de ne rien ouvrir.
+            window.open(getWatchUrl(provider ? normalizePlatformName(provider.name) : 'France.tv', item), '_blank', 'noopener');
             notify(`🍿 Bonne soirée avec « ${item.titre} » ! On vous demandera votre avis demain.`);
           };
 

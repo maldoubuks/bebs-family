@@ -267,15 +267,15 @@ export const refineFit = (item, answers = {}) => {
   return bonus;
 };
 
-// Équilibre : la qualité garantit « jamais déçus », mais ce sont vos goûts et
-// vos réponses qui départagent. (8,4/10 vaut +9, un film très proche de vos
-// goûts jusqu'à +19, une réponse « Affiner » +3 à +8.)
+// Vos propres notes d'abord : les avis du public (TMDB, peu fiables pour le
+// cinéma français) ne servent que de garde-fou. (8,4/10 vaut +5, un titre très
+// proche de vos goûts jusqu'à +32, une réponse « Affiner » +3 à +8.)
 export const scoreTonight = (item, profile, moodValues, answers = {}) => {
   const quality = reliableRating(item);
   const taste = tasteScore(item, profile);
   const refine = refineFit(item, answers);
   const prior = !moodValues.length && isFrenchTitle(item) && /comédie/.test(genreText(item)) ? 2 : 0;
-  return { quality, taste, refine, total: (quality - 6.6) * 5 + taste * 1.2 + refine + prior };
+  return { quality, taste, refine, total: (quality - 6.6) * 3 + taste * 2 + refine + prior };
 };
 
 // 3 propositions : la valeur sûre, pile vos goûts, le pari. Le reste suit,
