@@ -1986,7 +1986,7 @@ export default function App() {
                 );
                 if (!onMine) continue;
               }
-              if (tasteProfile && tasteScore(full, tasteProfile) < -1) continue;
+              if (tasteProfile && tasteScore(full, tasteProfile) < -3) continue;
               const newDoc = {
                 ...full,
                 id: docId,
@@ -2032,13 +2032,21 @@ export default function App() {
           console.error('Unable to save the next catalogue page locally.');
         }
       }
+      // Critères très serrés déjà épuisés (tout est dans votre liste) : on
+      // élargit tout seul la note minimale plutôt que de répondre « rien ».
+      if (custom?.strict && addedCount === 0 && !failedCount) {
+        notify('Vous avez déjà tous les « jamais déçus » de ce style. J’élargis un peu la note…');
+        setIsMassImportingTmdb(false);
+        await handleMassImportFromTmdb(key, quantity, { ...custom, strict: false });
+        return;
+      }
       notify(
         addedCount > 0
           ? `${addedCount} titres ajoutés, ${verifiedCount} disponibilités vérifiées. Les autres seront vérifiées à l’ouverture de leur fiche.${failedCount ? ` ${failedCount} titres n’ont pas pu être ajoutés.` : ''}`
           : failedCount
             ? `${failedCount} titres n’ont pas pu être ajoutés. Réessaie dans un instant.`
             : custom
-              ? 'Aucun nouveau titre pour ces critères. Essayez d’élargir les envies ou le format.'
+              ? 'Vous avez déjà tout ce qui correspond à ces critères. Ajoutez une autre envie, « Séries » ou « Toutes » les langues.'
               : 'Aucun nouveau titre dans ce lot. Le lot suivant est prêt.'
       );
     } catch (err) {
