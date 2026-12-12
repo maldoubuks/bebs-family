@@ -59,9 +59,28 @@ export const scoreFields = (who, score) => {
   return {
     [`score${suffix}`]: score,
     [`note${suffix}`]: scoreToReaction(score),
-    [`notSeen${suffix}At`]: null
+    [`notSeen${suffix}At`]: null,
+    [`envie${suffix}`]: null
   };
 };
+
+// Envie sur un titre pas encore vu : 'oui' (j'aimerais le voir) ou 'non'
+// (pas pour moi). Signal plus léger qu'une note : il affine vos goûts sans
+// peser autant qu'un film réellement vu.
+export const interestOf = (item, who) => item?.[who === 'malo' ? 'envieMalo' : 'envieMomo'] ?? null;
+export const interestWeight = (item, who) => {
+  if (item?.statut === 'vu' && personWeight(item, who) !== null) return null;
+  const value = interestOf(item, who);
+  return value === 'oui' ? 0.8 : value === 'non' ? -1.2 : null;
+};
+// Ce qui compte pour le moteur : la note si elle existe, sinon l'envie.
+export const tasteWeight = (item, who) => personWeight(item, who) ?? interestWeight(item, who);
+// « Pas pour nous » : quelqu'un a dit non et personne n'a dit oui.
+export const isNotForUs = (item) => item?.statut !== 'vu'
+  && (interestOf(item, 'malo') === 'non' || interestOf(item, 'momo') === 'non')
+  && interestOf(item, 'malo') !== 'oui' && interestOf(item, 'momo') !== 'oui';
+export const isWanted = (item) => item?.statut !== 'vu'
+  && (interestOf(item, 'malo') === 'oui' || interestOf(item, 'momo') === 'oui');
 
 export function ScoreBadge({ item, who, prefix }) {
   const score = personScore(item, who);

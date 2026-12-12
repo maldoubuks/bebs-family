@@ -67,7 +67,7 @@ import {
   clearTonightPick,
   REFERENCE_FILMS
 } from './tonight';
-import { ScoreButtons, ScoreBadge, personScore, personWeight, scoreFields, scoreLabel, formatScore } from './scores.jsx';
+import { ScoreButtons, ScoreBadge, personScore, personWeight, scoreFields, scoreLabel, formatScore, tasteWeight, interestOf, isNotForUs, isWanted } from './scores.jsx';
 
 // ============================================================================
 // 1. CONFIGURATION FIREBASE & CLÉ API TMDB OFFICIELLE BEBS FAMILY
@@ -802,7 +802,9 @@ function mergeCatalogReviewState(existingItem, incomingItem) {
     ...(existingItem?.allocine !== undefined ? { allocine: existingItem.allocine } : {}),
     commentaire: existingItem?.commentaire ?? incomingItem?.commentaire ?? '',
     notSeenMaloAt: existingItem?.notSeenMaloAt ?? incomingItem?.notSeenMaloAt ?? null,
-    notSeenMomoAt: existingItem?.notSeenMomoAt ?? incomingItem?.notSeenMomoAt ?? null
+    notSeenMomoAt: existingItem?.notSeenMomoAt ?? incomingItem?.notSeenMomoAt ?? null,
+    envieMalo: existingItem?.envieMalo ?? incomingItem?.envieMalo ?? null,
+    envieMomo: existingItem?.envieMomo ?? incomingItem?.envieMomo ?? null
   };
 }
 
@@ -816,7 +818,8 @@ function saveCatalogBackup(items) {
 // 4. MOTEUR D'ANALYSE ADN EN TEMPS RÉEL (CALIBRÉ MALO & MOMO)
 // ============================================================================
 function computeDynamicEngine(catalog) {
-  const watched = catalog.filter((item) => item.statut === 'vu');
+  // Vus et notés, mais aussi les envies sur les titres pas vus (plus léger).
+  const watched = catalog.filter((item) => tasteWeight(item, 'malo') !== null || tasteWeight(item, 'momo') !== null);
 
   const genreStats = {};
   const ambianceStats = {};
@@ -826,8 +829,8 @@ function computeDynamicEngine(catalog) {
   let countWeight = 0;
 
   watched.forEach((item) => {
-    const wMalo = personWeight(item, 'malo');
-    const wMomo = personWeight(item, 'momo');
+    const wMalo = tasteWeight(item, 'malo');
+    const wMomo = tasteWeight(item, 'momo');
 
     const validWeights = [wMalo, wMomo].filter((v) => v !== null);
     if (validWeights.length === 0) return;
@@ -1663,7 +1666,8 @@ export default function App() {
   }, [user, offlineMode, catalog.length]);
 
   const enrichedCatalog = useMemo(() => {
-    return eligibleCatalog.map((item) => ({
+    // « Pas pour nous » disparaît partout (il reste dans le profil pour le remettre).
+    return eligibleCatalog.filter((item) => !isNotForUs(item)).map((item) => ({
       ...item,
       scores: { matchTotal: matchScore(item, tasteProfile) }
     }));
@@ -2720,6 +2724,7 @@ export default function App() {
     const currentYear = new Date().getFullYear();
 
     return [
+      { title: 'Vous aviez envie de les voir', items: take(unseen.filter(isWanted)) },
       { title: 'Choisis pour vous', items: take(unseen, 10) },
       { title: 'Nouveautés', items: take(unseen.filter((item) => Number(item.annee) >= currentYear - 1)) },
       { title: 'Comédies', items: take(unseen.filter((item) => isComedy(item, { strict: true }))) },
@@ -2994,7 +2999,8 @@ export default function App() {
     return () => window.removeEventListener('resize', measure);
   }, [activeTab, Boolean(currentSwipeCard)]);
 
-  const handleMarkNotSeen = async () => {
+  // interest : null (pas vu, sans avis), 'oui' (j'aimerais le voir), 'non' (pas pour moi).
+  const handleMarkNotSeen = async (interest = null) => {
     if (!currentSwipeCard) return;
     const item = currentSwipeCard;
     let updates;
@@ -3004,19 +3010,23 @@ export default function App() {
       updates = {
         statut: item.noteMalo || item.noteMomo ? 'vu' : 'pas_vu',
         notSeenMaloAt: item.noteMalo ? null : markedAt,
-        notSeenMomoAt: item.noteMomo ? null : markedAt
+        notSeenMomoAt: item.noteMomo ? null : markedAt,
+        envieMalo: item.noteMalo ? null : interest,
+        envieMomo: item.noteMomo ? null : interest
       };
     } else if (voterMode === 'malo') {
       updates = {
         statut: item.noteMomo ? 'vu' : 'pas_vu',
         noteMalo: null,
-        notSeenMaloAt: markedAt
+        notSeenMaloAt: markedAt,
+        envieMalo: interest
       };
     } else {
       updates = {
         statut: item.noteMalo ? 'vu' : 'pas_vu',
         noteMomo: null,
-        notSeenMomoAt: markedAt
+        notSeenMomoAt: markedAt,
+        envieMomo: interest
       };
     }
 
@@ -3033,7 +3043,11 @@ export default function App() {
       setSkippedIds((prev) => [...prev, item.id]);
       setSwipeStep('ask');
       setLastReview(item);
-      notify(`« ${item.titre} » marqué pas encore vu.`);
+      notify(interest === 'oui'
+        ? `👀 « ${item.titre} » : envie notée, il remonte dans vos suggestions.`
+        : interest === 'non'
+          ? `🙅 « ${item.titre} » : pas pour vous, il disparaît de vos listes.`
+          : `« ${item.titre} » marqué pas encore vu.`);
     } catch (err) {
       console.error('Unable to mark film as not seen:', err);
       setCatalog((prev) => prev.map((entry) => (entry.id === item.id ? item : entry)));
@@ -3070,6 +3084,32 @@ export default function App() {
     setSwipeStep('ask');
   };
 
+  // Envie sur un titre pas vu, depuis la fiche ou le profil (null = retirer).
+  const handleSetInterest = async (item, interest) => {
+    const people = voterMode === 'both' ? ['Malo', 'Momo'] : [voterMode === 'malo' ? 'Malo' : 'Momo'];
+    const updates = Object.fromEntries(people.map((who) => [`envie${who}`, interest]));
+    setCatalog((prev) => {
+      const next = prev.map((entry) => (entry.id === item.id ? { ...entry, ...updates } : entry));
+      saveCatalogBackup(next);
+      return next;
+    });
+    setSelectedItem((current) => (current && current.id === item.id ? { ...current, ...updates } : current));
+    try {
+      if (user && !offlineMode) {
+        await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family', item.id), updates);
+      }
+      notify(interest === 'oui'
+        ? `👀 « ${item.titre} » remonte dans vos suggestions.`
+        : interest === 'non'
+          ? `🙅 « ${item.titre} » retiré de vos listes (retrouvable dans le profil).`
+          : `« ${item.titre} » est de retour dans vos listes.`);
+    } catch (err) {
+      console.error('Unable to save interest:', err);
+      setCatalog((prev) => prev.map((entry) => (entry.id === item.id ? item : entry)));
+      notify('Impossible d’enregistrer. Réessaie.');
+    }
+  };
+
   // Annule le dernier avis donné dans « Critiquer » : remet le titre tel qu'il
   // était avant le clic et le repropose.
   const handleUndoLastReview = async () => {
@@ -3082,7 +3122,9 @@ export default function App() {
       scoreMalo: item.scoreMalo ?? null,
       scoreMomo: item.scoreMomo ?? null,
       notSeenMaloAt: item.notSeenMaloAt ?? null,
-      notSeenMomoAt: item.notSeenMomoAt ?? null
+      notSeenMomoAt: item.notSeenMomoAt ?? null,
+      envieMalo: item.envieMalo ?? null,
+      envieMomo: item.envieMomo ?? null
     };
     setCatalog((prev) => {
       const next = prev.map((entry) => (entry.id === item.id ? { ...entry, ...restored } : entry));
@@ -3161,7 +3203,9 @@ export default function App() {
             scoreMomo: existing.scoreMomo ?? provided.scoreMomo ?? null,
             commentaire: keepExisting('commentaire') || '',
             notSeenMaloAt: keepExisting('notSeenMaloAt'),
-            notSeenMomoAt: keepExisting('notSeenMomoAt')
+            notSeenMomoAt: keepExisting('notSeenMomoAt'),
+            envieMalo: keepExisting('envieMalo'),
+            envieMomo: keepExisting('envieMomo')
           };
         }
         delete mergedItem.scores;
@@ -4715,19 +4759,26 @@ export default function App() {
                   </div>
                   <div className={`bf-rate-area ${swipeStep === 'ask' ? '' : 'bf-rate-area--rate'}`}>
                     {swipeStep === 'ask' ? (
-                      <div className="grid h-full grid-cols-2 gap-3">
-                        <button
-                          type="button"
-                          onClick={handleMarkNotSeen}
-                          className="flex items-center justify-center gap-2 rounded-2xl border border-[#E8DFD3] bg-[#FAF6F0] px-3 text-base font-extrabold text-[#2B2620] transition hover:border-[#C85A32]"
-                        >
-                          <ArrowRight className="h-5 w-5 text-[#7A7167]" />
-                          Pas vu
-                        </button>
+                      <div className="grid h-full grid-cols-2 grid-rows-2 gap-2">
+                        {[
+                          { value: 'oui', icon: '👀', label: 'Pas vu, j’aimerais' },
+                          { value: 'non', icon: '🙅', label: 'Pas vu, pas pour moi' },
+                          { value: null, icon: null, label: 'Pas vu, sans avis' }
+                        ].map((choice) => (
+                          <button
+                            key={String(choice.value)}
+                            type="button"
+                            onClick={() => handleMarkNotSeen(choice.value)}
+                            className="flex min-h-11 items-center justify-center gap-2 rounded-2xl border border-[#E8DFD3] bg-[#FAF6F0] px-3 text-sm font-extrabold text-[#2B2620] transition hover:border-[#C85A32] sm:text-base"
+                          >
+                            {choice.icon ? <span aria-hidden="true">{choice.icon}</span> : <ArrowRight className="h-5 w-5 text-[#7A7167]" />}
+                            {choice.label}
+                          </button>
+                        ))}
                         <button
                           type="button"
                           onClick={enterRateStep}
-                          className="flex items-center justify-center gap-2 rounded-2xl bg-[#C85A32] px-3 text-base font-extrabold text-white shadow-md transition hover:bg-[#b24d29]"
+                          className="flex min-h-11 items-center justify-center gap-2 rounded-2xl bg-[#C85A32] px-3 text-sm font-extrabold text-white shadow-md transition hover:bg-[#b24d29] sm:text-base"
                         >
                           <CheckCircle2 className="h-5 w-5" />
                           Déjà vu
@@ -4863,6 +4914,28 @@ export default function App() {
                 })}
               </ul>
             </section>
+            {catalog.some(isNotForUs) && (
+              <section className="rounded-2xl border border-[#2e2e2e] bg-[#181818] p-5 text-[#ffffff] sm:p-6">
+                <h2 className="text-xl font-black">Pas pour nous</h2>
+                <p className="mt-1 text-sm text-[#a3a3a3]">
+                  Masqués de vos listes. Ils apprennent au moteur ce qui ne vous attire pas. Changé d’avis ? Remettez-les.
+                </p>
+                <ul className="mt-4 divide-y divide-[#2a2a2a]">
+                  {catalog.filter(isNotForUs).map((item) => (
+                    <li key={item.id} className="flex items-center justify-between gap-3 py-2">
+                      <span className="min-w-0 truncate text-sm font-bold">{item.titre} <span className="font-normal text-[#8a8a8a]">• {item.annee}</span></span>
+                      <button
+                        type="button"
+                        onClick={() => handleSetInterest(item, null)}
+                        className="min-h-11 shrink-0 rounded-full border border-[#3a3a3a] bg-[#242424] px-4 text-xs font-bold text-[#d4d4d4] hover:border-[#777777]"
+                      >
+                        Remettre
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
             {/* Profil ADN Malo & Momo */}
             <section className="rounded-3xl border border-[#E8DFD3] bg-white p-6 shadow-2xs">
               <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
@@ -5099,6 +5172,29 @@ export default function App() {
                         )}
                         {selectedItem.statut === 'vu' && <span className="bf-detail-badge bf-detail-badge--seen">Déjà vu</span>}
                       </div>
+                      {selectedItem.statut !== 'vu' && catalog.some((entry) => entry.id === selectedItem.id) && (() => {
+                        const current = interestOf(selectedItem, voterMode === 'momo' ? 'momo' : 'malo');
+                        const chip = (value, label) => (
+                          <button
+                            type="button"
+                            aria-pressed={current === value}
+                            onClick={() => handleSetInterest(selectedItem, current === value ? null : value)}
+                            className={`min-h-11 rounded-full border px-4 text-sm font-bold transition ${
+                              current === value
+                                ? 'border-[#E50914] bg-[#E50914] text-[#ffffff]'
+                                : 'border-[#3a3a3a] bg-[#242424] text-[#d4d4d4] hover:border-[#777777]'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        );
+                        return (
+                          <div className="bf-detail-meta flex flex-wrap gap-2">
+                            {chip('oui', '👀 J’aimerais le voir')}
+                            {chip('non', '🙅 Pas pour nous')}
+                          </div>
+                        );
+                      })()}
                       {warnings.length > 0 && (
                         <div className="bf-detail-meta bf-detail-meta--warn">
                           <span className="bf-detail-badge">Attention</span>

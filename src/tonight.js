@@ -1,7 +1,7 @@
 // Moteur de « Ce soir » : envies, filtre « jamais déçus », goûts du couple
 // appris à partir de leurs avis, et sélection de 3 propositions expliquées.
 
-import { personWeight } from './scores.jsx';
+import { personWeight, tasteWeight, isWanted } from './scores.jsx';
 
 // Seuils de qualité par défaut : note TMDB minimale et nombre d'avis minimal.
 const DEFAULT_QUALITY = { movie: [7.0, 400], tv: [7.5, 150] };
@@ -106,8 +106,10 @@ const peopleOf = (item) =>
 
 // Note sur 10 si elle existe (9/10 pèse bien plus que 6,5/10), sinon
 // l'ancienne réaction.
-const reactionWeight = (item) => {
-  const weights = [personWeight(item, 'malo'), personWeight(item, 'momo')].filter((w) => w !== null);
+// Les envies (« j'aimerais le voir », « pas pour moi ») comptent aussi, en
+// plus léger, pour les titres pas encore vus.
+const reactionWeight = (item, weightOf = tasteWeight) => {
+  const weights = [weightOf(item, 'malo'), weightOf(item, 'momo')].filter((w) => w !== null);
   if (!weights.length) return null;
   return weights.reduce((sum, w) => sum + w, 0) / weights.length;
 };
@@ -153,7 +155,8 @@ export const buildTasteProfile = (catalog) => {
     if (w !== 0) rated.push({ item, w });
   });
   rated.sort((a, b) => b.w - a.w);
-  const all = catalog.map(reactionWeight).filter((w) => w !== null);
+  // La moyenne de référence ne vient que des vraies notes.
+  const all = catalog.map((item) => reactionWeight(item, personWeight)).filter((w) => w !== null);
   const baseline = all.length ? all.reduce((sum, w) => sum + w, 0) / all.length : 0;
   return {
     genres: average(genreSum, genreCount, 2, baseline),
@@ -266,7 +269,10 @@ const tasteNote = (taste) => Math.max(0, Math.min(100, 50 + taste * 3));
 
 // Classement : 80 % vos notes, 20 % le public.
 export const publicScore = (item) => publicNote(item) * 0.2;
-export const matchScore = (item, profile) => tasteNote(tasteScore(item, profile)) * 0.8 + publicScore(item);
+// Un titre que vous avez dit avoir envie de voir passe devant.
+const WANTED_BONUS = 10;
+export const matchScore = (item, profile) => tasteNote(tasteScore(item, profile)) * 0.8 + publicScore(item)
+  + (isWanted(item) ? WANTED_BONUS : 0);
 
 // Navet : AlloCiné spectateurs sous 2,8/5 (assez d'avis), sinon TMDB faible.
 export const isFlop = (item) => {
@@ -334,7 +340,7 @@ export const scoreTonight = (item, profile, moodValues, answers = {}) => {
   const taste = tasteScore(item, profile);
   const refine = refineFit(item, answers);
   const prior = !moodValues.length && isFrenchTitle(item) && /comédie/.test(genreText(item)) ? 2 : 0;
-  return { quality, taste, refine, total: tasteNote(taste) * 0.8 + publicScore(item) + refine + prior };
+  return { quality, taste, refine, total: tasteNote(taste) * 0.8 + publicScore(item) + refine + prior + (isWanted(item) ? WANTED_BONUS : 0) };
 };
 
 // 3 propositions : la valeur sûre, pile vos goûts, le pari. Le reste suit,
