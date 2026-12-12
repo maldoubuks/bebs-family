@@ -52,6 +52,7 @@ import {
   DEFAULT_MOODS,
   qualityFor,
   isFrenchTitle,
+  isComedy,
   buildTasteProfile,
   tasteScore,
   reliableRating,
@@ -2613,7 +2614,7 @@ export default function App() {
     return [
       { title: 'Choisis pour vous', items: take(unseen, 10) },
       { title: 'Nouveautés', items: take(unseen.filter((item) => Number(item.annee) >= currentYear - 1)) },
-      { title: 'Comédies', items: take(genreMatch(['comédie', 'comedy'])) },
+      { title: 'Comédies', items: take(unseen.filter((item) => isComedy(item, { strict: true }))) },
       { title: 'Histoires et émotions', items: take(genreMatch(['drame', 'romance', 'émotion'])) },
       { title: 'Suspense et enquêtes', items: take(genreMatch(['thriller', 'crime', 'mystère', 'policier', 'enquête'])) },
       { title: 'Aventure et imaginaire', items: take(genreMatch(['aventure', 'action', 'science-fiction', 'fantastique', 'animation'])) },

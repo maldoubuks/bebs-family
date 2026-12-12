@@ -11,7 +11,8 @@ export const TONIGHT_MOODS = [
     value: 'comedy_fr', emoji: '🥐', label: 'Comédie française qui fait du bien', desc: 'On rit et on est touchés',
     movie: { genres: '35' }, tv: { genres: '35' }, language: 'fr',
     quality: { movie: [6.4, 150], tv: [7.0, 30] },
-    match: /comédie/
+    match: /comédie/,
+    isComedy: true
   },
   {
     value: 'bande', emoji: '👯', label: 'Bande de potes & secrets de famille', desc: 'Choral, humain, générationnel',
@@ -59,7 +60,8 @@ export const TONIGHT_MOODS = [
     value: 'laugh', emoji: '😂', label: 'Juste rire', desc: 'Comédies de tous horizons',
     movie: { genres: '35' }, tv: { genres: '35' },
     quality: { movie: [6.7, 300], tv: [7.3, 80] },
-    match: /comédie/
+    match: /comédie/,
+    isComedy: true
   }
 ];
 
@@ -76,6 +78,20 @@ export const qualityFor = (moodValues, mediaType) => {
 
 const lower = (value) => String(value || '').toLowerCase();
 const genreText = (item) => (item.genres || []).join(' ').toLowerCase();
+
+// Vraie comédie. TMDB classe Les Chatouilles et Intouchables de la même façon
+// (Drame + Comédie). Strict (rangée « Comédies ») : Comédie en genre principal,
+// ou animation comique. Sinon (envies) : on accepte aussi la comédie
+// dramatique, sauf si le résumé annonce un sujet lourd.
+const HEAVY_THEMES = /viol|abus|incest|pédophil|agress|suicid|génocid|déport|holocauste|shoah|massacre|torture|cancer|meurtr|douleur|traumat|deuil|déni/i;
+export const isComedy = (item, { strict = false } = {}) => {
+  const genres = (item.genres || []).map(lower);
+  const comic = genres.some((g) => g === 'comédie' || g === 'comédie dramatique');
+  if (!comic) return false;
+  if (genres[0] === 'comédie' || genres[0] === 'animation') return true;
+  if (strict) return false;
+  return !HEAVY_THEMES.test(String(item.synopsis || ''));
+};
 
 export const isFrenchTitle = (item) =>
   lower(item.originalLanguage).startsWith('fr') || /française|français/.test(genreText(item));
@@ -209,13 +225,15 @@ const ratingLine = (item) => {
 // envies cochées n'est jamais proposé.
 export const fitsMoods = (item, moodValues) => {
   if (!moodValues.length) return true;
-  if (item.matchedMood && moodValues.includes(item.matchedMood)) return true;
+  if (item.matchedMood && moodValues.includes(item.matchedMood)
+    && (!TONIGHT_MOOD_MAP[item.matchedMood]?.isComedy || isComedy(item))) return true;
   const text = genreText(item);
   return moodValues.some((value) => {
     const mood = TONIGHT_MOOD_MAP[value];
     if (!mood?.match) return false;
     if (mood.language === 'fr' && !isFrenchTitle(item)) return false;
     if (mood.exclude?.test(text)) return false;
+    if (mood.isComedy && !isComedy(item)) return false;
     return mood.match.test(text);
   });
 };
