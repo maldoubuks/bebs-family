@@ -57,8 +57,8 @@ import {
   matchScore,
   isFlop,
   buildTasteProfile,
-  whyFor,
   tasteScore,
+  publicNote,
   reliableRating,
   fitsMoods,
   scoreTonight,
@@ -1300,11 +1300,6 @@ function CinemaRail({ title, items, onSelect, dark = false }) {
               {item.type} {item.annee ? `• ${item.annee}` : ''}
               {item.statut === 'vu' ? ' • Déjà vu' : ''}
             </p>
-            {item.why && (
-              <p className="mt-1 line-clamp-1 text-[11px] font-semibold text-[#E06A48]" title={item.why}>
-                {item.why}
-              </p>
-            )}
           </article>
         ))}
       </div>
@@ -2769,13 +2764,13 @@ export default function App() {
     // Chaque titre n'apparaît qu'une fois sur l'accueil : une rangée ne reprend
     // jamais un titre déjà montré plus haut.
     const shown = new Set();
-    const take = (items, limit = 12) => {
+    const take = (items, limit = 12, sorter = byMatch) => {
       // Une seule fois la même saga par rangée (pas 4 « Apocalypse » d'affilée).
       const sagas = new Set();
       const saga = (item) => String(item.titre || '').toLowerCase().split(/\s*(?:[:,(–]|\s-\s|…)\s*/)[0].trim();
       // Et pas plus de 3 documentaires ou dessins animés par rangée.
       const capped = { documentaire: 0, animation: 0 };
-      const picked = [...items].sort(byMatch).filter((item) => {
+      const picked = [...items].sort(sorter).filter((item) => {
         if (shown.has(item.id) || sagas.has(saga(item))) return false;
         const kind = ['documentaire', 'animation'].find((genre) => (item.genres || []).some((g) => g.toLowerCase() === genre));
         if (kind && capped[kind] >= 3) return false;
@@ -2784,12 +2779,16 @@ export default function App() {
         return true;
       }).slice(0, limit);
       picked.forEach((item) => shown.add(item.id));
-      // Pourquoi on le propose, en une ligne sous la carte.
-      return picked.map((item) => ({
-        ...item,
-        why: item.statut === 'vu' ? null : isWanted(item) ? 'Vous aviez envie de le voir' : whyFor(item, tasteProfile)
-      }));
+      return picked;
     };
+    // Découverte : très bien noté par le public, dans des genres que vous
+    // regardez peu (goût proche du neutre), jamais ce qui ressemble à ce que
+    // vous n'aimez pas. Une rangée sur dix, pas tout l'accueil.
+    const discovery = unseen.filter((item) => {
+      if (isWanted(item) || isFlop(item) || publicNote(item) < 70) return false;
+      const taste = tasteScore(item, tasteProfile);
+      return taste > -2 && taste < 3;
+    });
     const genreMatch = (keywords) => unseen.filter((item) =>
       (item.genres || []).some((genre) => keywords.some((keyword) => genre.toLowerCase().includes(keyword)))
     );
@@ -2798,6 +2797,7 @@ export default function App() {
     return [
       { title: 'Vous aviez envie de les voir', items: take(unseen.filter(isWanted)) },
       { title: 'Choisis pour vous', items: take(unseen, 10) },
+      { title: 'Pour sortir de vos habitudes', items: take(discovery, 12, (a, b) => publicNote(b) - publicNote(a)) },
       { title: 'Nouveautés', items: take(unseen.filter((item) => Number(item.annee) >= currentYear - 1)) },
       { title: 'Comédies', items: take(unseen.filter((item) => isComedy(item, { strict: true }))) },
       { title: 'Histoires et émotions', items: take(genreMatch(['drame', 'romance', 'émotion'])) },
@@ -4386,12 +4386,6 @@ export default function App() {
                                   {item.type} • {item.annee} • {item.duree} • Réal. {item.realisateur}
                                 </p>
 
-                                {item.pickReason && (
-                                  <p className="mt-2 text-sm font-bold text-[#C85A32]">
-                                    {item.pickReason}
-                                  </p>
-                                )}
-
                                 <p className="mt-3 line-clamp-3 text-xs leading-relaxed text-[#5C544B]">
                                   {item.synopsis}
                                 </p>
@@ -5361,13 +5355,6 @@ export default function App() {
                         </div>
                       )}
                       {selectedItem.ambiance && <p className="bf-detail-tagline">{selectedItem.ambiance}</p>}
-                      {(() => {
-                        // Raison recalculée avec le moteur actuel, pas celle
-                        // écrite au moment de l'ajout.
-                        if (selectedItem.statut === 'vu') return null;
-                        const why = isWanted(selectedItem) ? 'Vous aviez envie de le voir' : whyFor(selectedItem, tasteProfile);
-                        return why ? <p className="mb-2 text-sm font-bold text-[#E07A5F]">❤️ {why}</p> : null;
-                      })()}
                       <p className="bf-detail-synopsis">{selectedItem.synopsis}</p>
                       {isEnrichingModal && (
                         <p className="bf-detail-loading">
