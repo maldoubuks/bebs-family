@@ -18,6 +18,7 @@ Netflix-style app for Malo & Momo to pick, rate and track films and series. Reac
 
 - Ratings are whole numbers from 0 to 10, stored as `scoreMalo` / `scoreMomo`. `noteMalo` / `noteMomo` (trop_bien…nul) are derived from them for filters and older reviews.
 - Unseen titles can carry `envieMalo` / `envieMomo`: `'oui'` (want to see: lighter positive signal, boosted, "Vous aviez envie de les voir" rail) or `'non'` (not for us: lighter negative signal, hidden everywhere, restorable from the profile). See `tasteWeight`, `isWanted`, `isNotForUs` in `src/scores.jsx`.
+- Taste corrections from the « Ce qu'on sait de vous » profile page are stored in the shared prefs doc as `tasteOverridesJson` (`{genres: {key: 'like'|'dislike'}, people: {...}}`), applied in `buildTasteProfile(catalog, overrides)`. Genre keys go through `genreKey` (English TMDB genres mapped to French).
 - The recommendation engine (`src/tonight.js`, `computeDynamicEngine`) reads `personWeight` from `src/scores.jsx`. Any new review field must flow through the save path, backups (export/import), and the engine.
 
 ## Workflow

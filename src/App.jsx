@@ -57,6 +57,7 @@ import {
   matchScore,
   isFlop,
   buildTasteProfile,
+  whyFor,
   tasteScore,
   reliableRating,
   fitsMoods,
@@ -1291,6 +1292,11 @@ function CinemaRail({ title, items, onSelect, dark = false }) {
               {item.type} {item.annee ? `• ${item.annee}` : ''}
               {item.statut === 'vu' ? ' • Déjà vu' : ''}
             </p>
+            {item.why && (
+              <p className="mt-1 line-clamp-1 text-[11px] font-semibold text-[#E06A48]" title={item.why}>
+                {item.why}
+              </p>
+            )}
           </article>
         ))}
       </div>
@@ -1325,6 +1331,11 @@ export default function App() {
 
   // Barre "MES PLATEFORMES"
   const [myPlatforms, setMyPlatforms] = useState(getInitialMyPlatforms);
+  // Corrections de goûts (page « Ce qu'on sait de vous »), partagées.
+  const [tasteOverrides, setTasteOverrides] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('bebs_family_taste_overrides')) || {}; } catch { return {}; }
+  });
+  const buildProfile = (list) => buildTasteProfile(list, tasteOverrides);
   const [onlyMyPlatforms, setOnlyMyPlatforms] = useState(true);
 
   // Barre "EXCLURE CE QUI NOUS SAOULE CE SOIR"
@@ -1521,6 +1532,15 @@ export default function App() {
               }, { merge: true }).catch(() => {});
             }
           }
+          // Stocké en texte : un « merge » Firestore ne supprimerait pas une
+          // correction retirée.
+          if (typeof data.tasteOverridesJson === 'string') {
+            try {
+              const parsed = JSON.parse(data.tasteOverridesJson) || {};
+              setTasteOverrides(parsed);
+              localStorage.setItem('bebs_family_taste_overrides', data.tasteOverridesJson);
+            } catch {}
+          }
           if (Array.isArray(data.excludedTags)) {
             setExcludedTags(data.excludedTags);
             try {
@@ -1602,6 +1622,18 @@ export default function App() {
     }
   };
 
+  // kind : 'genres' | 'people' ; choice : 'like' | 'dislike' | null (laisser le moteur décider).
+  const setTasteOverride = (kind, key, choice) => {
+    setTasteOverrides((prev) => {
+      const group = { ...(prev[kind] || {}) };
+      if (choice) group[key] = choice; else delete group[key];
+      const next = { ...prev, [kind]: group };
+      try { localStorage.setItem('bebs_family_taste_overrides', JSON.stringify(next)); } catch {}
+      syncPrefs({ tasteOverridesJson: JSON.stringify(next) });
+      return next;
+    });
+  };
+
   const togglePlatform = (platId) => {
     const next = myPlatforms.includes(platId)
       ? myPlatforms.filter((p) => p !== platId)
@@ -1636,7 +1668,7 @@ export default function App() {
   // Un seul moteur dans toute l'app : vos goûts (par rapport à votre moyenne)
   // + une note TMDB fiable, exactement comme « Ce soir ». Il trie l'accueil,
   // le catalogue (« Pertinence ») et départage les propositions.
-  const tasteProfile = useMemo(() => buildTasteProfile(catalog), [catalog]);
+  const tasteProfile = useMemo(() => buildTasteProfile(catalog, tasteOverrides), [catalog, tasteOverrides]);
   // Passe AlloCiné sur tout le catalogue pas vu, en tâche de fond : l'API
   // gratuite accepte ~40 requêtes/heure, on en fait 35 au plus, puis on reprend
   // à la visite suivante. La note est enregistrée sur le titre (partagée).
@@ -1917,7 +1949,7 @@ export default function App() {
       // Import sur mesure : on repart de la première page (les titres déjà
       // présents sont sautés) et on écarte ce qui ressemble à vos déceptions.
       let page = custom ? 1 : catalogImportPage;
-      const tasteProfile = custom ? buildTasteProfile(catalog) : null;
+      const tasteProfile = custom ? buildProfile(catalog) : null;
       const mediaTypesToImport = custom?.formats?.length ? custom.formats : ['movie', 'tv'];
       const moodsToImport = custom?.moods?.length ? custom.moods : [null];
       const myProviderIds = STREAMING_PLATFORMS.filter((p) => myPlatforms.includes(p.id)).map((p) => p.tmdbId).join('|');
@@ -2119,7 +2151,7 @@ export default function App() {
     try {
       const existingIds = new Set(catalog.map((item) => item.id));
       const existingTitles = new Set(catalog.map((item) => item.titre.toLowerCase().trim()));
-      const tasteProfile = buildTasteProfile(catalog);
+      const tasteProfile = buildProfile(catalog);
 
       // 1. Recommandations TMDB de chaque coup de cœur, regroupées.
       const pool = new Map();
@@ -2714,9 +2746,20 @@ export default function App() {
     // jamais un titre déjà montré plus haut.
     const shown = new Set();
     const take = (items, limit = 12) => {
-      const picked = [...items].sort(byMatch).filter((item) => !shown.has(item.id)).slice(0, limit);
+      // Une seule fois la même saga par rangée (pas 4 « Apocalypse » d'affilée).
+      const sagas = new Set();
+      const saga = (item) => String(item.titre || '').toLowerCase().split(/\s*[:,(–-]\s*/)[0].trim();
+      const picked = [...items].sort(byMatch).filter((item) => {
+        if (shown.has(item.id) || sagas.has(saga(item))) return false;
+        sagas.add(saga(item));
+        return true;
+      }).slice(0, limit);
       picked.forEach((item) => shown.add(item.id));
-      return picked;
+      // Pourquoi on le propose, en une ligne sous la carte.
+      return picked.map((item) => ({
+        ...item,
+        why: item.statut === 'vu' ? null : isWanted(item) ? 'Vous aviez envie de le voir' : whyFor(item, tasteProfile)
+      }));
     };
     const genreMatch = (keywords) => unseen.filter((item) =>
       (item.genres || []).some((genre) => keywords.some((keyword) => genre.toLowerCase().includes(keyword)))
@@ -2735,7 +2778,7 @@ export default function App() {
       { title: 'Films pour ce soir', items: take(unseen.filter((item) => item.type === 'Film')) },
       { title: 'Déjà vus', items: take(availableCatalog.filter((item) => item.statut === 'vu')) }
     ].filter((section) => section.items.length > 0);
-  }, [enrichedCatalog, myPlatforms]);
+  }, [enrichedCatalog, myPlatforms, tasteProfile]);
 
   // Compteurs du menu de statut : mêmes filtres que la grille, statut mis à part.
   const statusCounts = useMemo(() => {
@@ -2885,7 +2928,7 @@ export default function App() {
         const inCatalog = byId.get(result.id);
         return !inCatalog || (personScore(inCatalog, 'malo') === null && personScore(inCatalog, 'momo') === null);
       });
-      return pickTonight(stillUnseen, buildTasteProfile(catalog));
+      return pickTonight(stillUnseen, buildProfile(catalog));
     });
   }, [ratingsKey, catalog]);
 
@@ -3782,7 +3825,7 @@ export default function App() {
             );
             const moodValues = (answersToUse.mood || []).filter((value) => TONIGHT_MOOD_MAP[value]);
             const moodsToSearch = moodValues.length ? moodValues : DEFAULT_MOODS;
-            const tasteProfile = buildTasteProfile(catalog);
+            const tasteProfile = buildProfile(catalog);
 
             // Pépite : série française très bien notée, qu'aucune notoriété ne
             // ferait remonter face aux grosses séries américaines.
@@ -4874,6 +4917,84 @@ export default function App() {
         {/* ==================================================================== */}
         {activeTab === 'dna_deploy' && (
           <div className="space-y-6">
+            {(() => {
+              // Ce que le moteur a compris, et vos corrections.
+              const genreOv = tasteOverrides.genres || {};
+              const peopleOv = tasteOverrides.people || {};
+              const label = (value) => (value >= 0.5 ? 'Vous adorez' : value >= 0.15 ? 'Vous aimez'
+                : value <= -0.5 ? 'Pas votre truc' : value <= -0.15 ? 'Vous aimez moins' : 'Ni plus ni moins');
+              const tone = (value) => (value >= 0.15 ? 'text-[#7ee2a0]' : value <= -0.15 ? 'text-[#ff8a80]' : 'text-[#a3a3a3]');
+              const genres = Object.entries(tasteProfile.genres)
+                .filter(([key]) => genreOv[key] || (tasteProfile.genreCount?.[key] || 0) >= 3)
+                .sort((a, b) => b[1] - a[1]);
+              const peopleSorted = Object.entries(tasteProfile.people).sort((a, b) => b[1] - a[1]);
+              const people = [
+                ...peopleSorted.filter(([, v]) => v >= 0.3).slice(0, 8),
+                ...peopleSorted.filter(([, v]) => v <= -0.3).slice(-6)
+              ].filter((entry, index, list) => list.findIndex((other) => other[0] === entry[0]) === index);
+              Object.keys(peopleOv).forEach((name) => {
+                if (!people.some(([key]) => key === name)) people.push([name, tasteProfile.people[name] ?? 0]);
+              });
+              const row = (kind, key, value, overrides, count) => {
+                const chosen = overrides[key];
+                const chip = (choice, text) => (
+                  <button
+                    type="button"
+                    aria-pressed={chosen === choice}
+                    onClick={() => setTasteOverride(kind, key, chosen === choice ? null : choice)}
+                    className={`min-h-11 min-w-11 rounded-full border px-3 text-sm font-bold transition ${
+                      chosen === choice
+                        ? 'border-[#E50914] bg-[#E50914] text-[#ffffff]'
+                        : 'border-[#3a3a3a] bg-[#242424] text-[#d4d4d4] hover:border-[#777777]'
+                    }`}
+                  >
+                    {text}
+                  </button>
+                );
+                return (
+                  <li key={key} className="flex items-center justify-between gap-3 py-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-extrabold first-letter:uppercase">{key}</p>
+                      <p className={`text-xs font-semibold ${tone(value)}`}>
+                        {label(value)}
+                        {chosen ? ' • corrigé par vous' : count ? ` • d’après ${count} titre${count > 1 ? 's' : ''}` : ''}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 gap-1.5">
+                      {chip('like', '👍')}
+                      {chip('dislike', '👎')}
+                    </div>
+                  </li>
+                );
+              };
+              if (!tasteProfile.size) return null;
+              return (
+                <section className="rounded-2xl border border-[#2e2e2e] bg-[#181818] p-5 text-[#ffffff] sm:p-6">
+                  <h2 className="text-xl font-black">Ce qu’on sait de vous</h2>
+                  <p className="mt-1 text-sm text-[#a3a3a3]">
+                    Appris de vos {tasteProfile.size} avis et envies. Pas d’accord ? Touchez 👍 ou 👎 pour corriger, touchez à nouveau pour laisser le moteur décider.
+                  </p>
+                  <div className="mt-4 grid gap-6 lg:grid-cols-2">
+                    <div>
+                      <h3 className="text-sm font-black uppercase tracking-wider text-[#a3a3a3]">Genres</h3>
+                      <ul className="mt-1 divide-y divide-[#2a2a2a]">
+                        {genres.map(([key, value]) => row('genres', key, value, genreOv, tasteProfile.genreCount?.[key]))}
+                      </ul>
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-black uppercase tracking-wider text-[#a3a3a3]">Acteurs et réalisateurs</h3>
+                      {people.length ? (
+                        <ul className="mt-1 divide-y divide-[#2a2a2a]">
+                          {people.map(([key, value]) => row('people', key, value, peopleOv, tasteProfile.peopleCount?.[key]))}
+                        </ul>
+                      ) : (
+                        <p className="mt-2 text-sm text-[#8a8a8a]">Il faut au moins 2 titres notés avec la même personne.</p>
+                      )}
+                    </div>
+                  </div>
+                </section>
+              );
+            })()}
             <section className="rounded-2xl border border-[#2e2e2e] bg-[#181818] p-5 text-[#ffffff] sm:p-6">
               <h2 className="text-xl font-black">Vos films repères</h2>
               <p className="mt-1 text-sm text-[#a3a3a3]">

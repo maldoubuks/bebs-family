@@ -98,8 +98,28 @@ export const isComedy = (item, { strict = false } = {}) => {
 export const isFrenchTitle = (item) =>
   lower(item.originalLanguage).startsWith('fr') || /française|français/.test(genreText(item));
 
+// Genres TMDB restés en anglais (séries) ramenés à leur équivalent français,
+// pour qu'un « War & Politics » compte comme la guerre que vous aimez moins.
+const GENRE_ALIASES = {
+  'war & politics': 'guerre',
+  'action & adventure': 'action',
+  'sci-fi & fantasy': 'science-fiction',
+  'science-fiction & fantastique': 'science-fiction',
+  kids: 'familial',
+  news: 'documentaire',
+  reality: 'téléréalité',
+  soap: 'drame',
+  talk: 'talk-show'
+};
+export const genreKey = (genre) => GENRE_ALIASES[lower(genre)] || lower(genre);
+
+// Documentaires : la « distribution » est un narrateur, elle ne dit rien de
+// vos goûts. Séries : le « réalisateur » est souvent un producteur.
 const peopleOf = (item) =>
-  [item.realisateur, ...(item.casting || []).slice(0, 4)]
+  (/documentaire/i.test((item.genres || []).join(' ')) ? [] : [
+    item.type === 'Série' || item.tmdbMediaType === 'tv' ? null : item.realisateur,
+    ...(item.casting || []).slice(0, 4)
+  ])
     .flatMap((name) => String(name || '').split(','))
     .map((name) => name.trim())
     .filter((name) => name && !/inconnu|non renseign/i.test(name));
@@ -120,15 +140,27 @@ const reactionWeight = (item, weightOf = tasteWeight) => {
 // faire d'un acteur une valeur sûre.
 // Tout est mesuré par rapport à votre note moyenne : un genre noté comme
 // d'habitude vaut 0, au-dessus il attire, en dessous il repousse.
-const average = (sums, counts, smoothing, baseline) => {
+const average = (sums, counts, smoothing, baseline, minCount = 1) => {
   const out = {};
   Object.keys(sums).forEach((key) => {
+    if (counts[key] < minCount) return;
     out[key] = (sums[key] - counts[key] * baseline) / (counts[key] + smoothing);
   });
   return out;
 };
 
-export const buildTasteProfile = (catalog) => {
+// Vos corrections (page « Ce qu'on sait de vous ») priment sur ce que le
+// moteur a déduit : 'like' attire nettement, 'dislike' repousse nettement.
+const OVERRIDE_VALUE = { genres: { like: 0.9, dislike: -1.2 }, people: { like: 1.5, dislike: -2 } };
+const applyOverrides = (values, overrides = {}, kind) => {
+  const out = { ...values };
+  Object.entries(overrides).forEach(([key, choice]) => {
+    if (OVERRIDE_VALUE[kind][choice] !== undefined) out[key] = OVERRIDE_VALUE[kind][choice];
+  });
+  return out;
+};
+
+export const buildTasteProfile = (catalog, overrides = {}) => {
   const genreSum = {};
   const genreCount = {};
   const peopleSum = {};
@@ -140,7 +172,7 @@ export const buildTasteProfile = (catalog) => {
     const w = reactionWeight(item);
     if (w === null) return;
     (item.genres || []).forEach((genre) => {
-      const key = lower(genre);
+      const key = genreKey(genre);
       genreSum[key] = (genreSum[key] || 0) + w;
       genreCount[key] = (genreCount[key] || 0) + 1;
     });
@@ -159,8 +191,12 @@ export const buildTasteProfile = (catalog) => {
   const all = catalog.map((item) => reactionWeight(item, personWeight)).filter((w) => w !== null);
   const baseline = all.length ? all.reduce((sum, w) => sum + w, 0) / all.length : 0;
   return {
-    genres: average(genreSum, genreCount, 2, baseline),
-    people: average(peopleSum, peopleCount, 1, baseline),
+    genres: applyOverrides(average(genreSum, genreCount, 2, baseline), overrides.genres, 'genres'),
+    // Une personne ne compte qu'à partir de 2 titres notés : un seul film
+    // raté ne doit pas suffire à bannir une actrice.
+    people: applyOverrides(average(peopleSum, peopleCount, 2, baseline, 2), overrides.people, 'people'),
+    genreCount,
+    peopleCount,
     french: (frenchSum - frenchCount * baseline) / (frenchCount + 3),
     baseline,
     rated,
@@ -176,9 +212,12 @@ const soft = (value, scale, max) => max * Math.tanh(value / scale);
 // négatif si ça ressemble à ce qui vous a déçus. Échelle d'environ -10 à +16.
 export const tasteScore = (item, profile) => {
   if (!profile.size) return 0;
-  const itemGenres = (item.genres || []).map(lower);
-  const genreScore = itemGenres.length
-    ? itemGenres.reduce((sum, genre) => sum + (profile.genres[genre] || 0), 0) / itemGenres.length
+  const itemGenres = [...new Set((item.genres || []).map(genreKey))];
+  const genreValues = itemGenres.map((genre) => profile.genres[genre] || 0);
+  // Un genre que vous n'aimez pas pèse plus qu'un genre voisin que vous
+  // aimez : un documentaire de guerre n'est pas « un documentaire ».
+  const genreScore = genreValues.length
+    ? genreValues.reduce((sum, value) => sum + value, 0) / genreValues.length + 0.7 * Math.min(0, ...genreValues)
     : 0;
   const peopleScore = peopleOf(item).reduce((sum, name) => sum + (profile.people[name] || 0), 0);
   const frenchScore = isFrenchTitle(item) ? profile.french : 0;
@@ -188,14 +227,15 @@ export const tasteScore = (item, profile) => {
 // Le titre adoré qui ressemble le plus à celui-ci, pour expliquer le choix.
 export const tasteReason = (item, profile) => {
   const itemPeople = peopleOf(item);
-  const itemGenres = new Set((item.genres || []).map(lower));
+  const itemGenres = new Set((item.genres || []).map(genreKey));
   let best = null;
   profile.rated.filter((entry) => entry.w >= 1.5).forEach(({ item: loved }) => {
     if (lower(loved.titre) === lower(item.titre)) return;
     const lovedPeople = peopleOf(loved);
-    const director = loved.realisateur && item.realisateur && lower(loved.realisateur) === lower(item.realisateur);
+    const isFilm = (entry) => entry.type !== 'Série' && entry.tmdbMediaType !== 'tv';
+    const director = isFilm(loved) && isFilm(item) && loved.realisateur && item.realisateur && lower(loved.realisateur) === lower(item.realisateur);
     const sharedCast = itemPeople.filter((name) => lovedPeople.includes(name) && name !== item.realisateur);
-    const sharedGenres = (loved.genres || []).filter((genre) => itemGenres.has(lower(genre))).length;
+    const sharedGenres = (loved.genres || []).filter((genre) => itemGenres.has(genreKey(genre))).length;
     const sameOrigin = isFrenchTitle(loved) === isFrenchTitle(item) ? 1 : 0;
     const score = (director ? 6 : 0) + sharedCast.length * 4 + sharedGenres + sameOrigin;
     if (!best || score > best.score) best = { score, loved, director, sharedCast, sharedGenres };
@@ -203,7 +243,21 @@ export const tasteReason = (item, profile) => {
   if (!best || best.score < 2) return null;
   if (best.director) return `Même réalisateur que « ${best.loved.titre} », que vous avez adoré`;
   if (best.sharedCast.length) return `Avec ${best.sharedCast[0]}, comme dans « ${best.loved.titre} »`;
+  if (best.sharedGenres < 2) return null;
   return `Dans l’esprit de « ${best.loved.titre} », que vous avez adoré`;
+};
+
+// Raison affichée sur une carte : le titre adoré le plus proche, sinon le
+// genre que vous aimez le plus parmi les siens.
+export const whyFor = (item, profile) => {
+  if (!profile?.size) return null;
+  const fromLoved = tasteReason(item, profile);
+  if (fromLoved) return fromLoved;
+  const liked = (item.genres || [])
+    .map((genre) => [genreKey(genre), profile.genres[genreKey(genre)] || 0])
+    .filter(([, value]) => value >= 0.25)
+    .sort((a, b) => b[1] - a[1])[0];
+  return liked ? `Vous aimez : ${lower(liked[0])}` : null;
 };
 
 // Note pondérée par le nombre d'avis : 8/10 sur 40 avis compte moins que
