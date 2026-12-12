@@ -57,6 +57,7 @@ import {
   matchScore,
   isFlop,
   buildTasteProfile,
+  whyFor,
   tasteScore,
   publicNote,
   reliableRating,
@@ -1300,6 +1301,11 @@ function CinemaRail({ title, items, onSelect, dark = false }) {
               {item.type} {item.annee ? `• ${item.annee}` : ''}
               {item.statut === 'vu' ? ' • Déjà vu' : ''}
             </p>
+            {item.why && (
+              <p className="mt-1 line-clamp-1 text-[11px] font-semibold text-[#E06A48]" title={item.why}>
+                {item.why}
+              </p>
+            )}
           </article>
         ))}
       </div>
@@ -2779,7 +2785,11 @@ export default function App() {
         return true;
       }).slice(0, limit);
       picked.forEach((item) => shown.add(item.id));
-      return picked;
+      // Pourquoi on le propose, en une ligne sous la carte.
+      return picked.map((item) => ({
+        ...item,
+        why: item.statut === 'vu' ? null : isWanted(item) ? 'Vous aviez envie de le voir' : whyFor(item, tasteProfile)
+      }));
     };
     // Découverte : très bien noté par le public, dans des genres que vous
     // regardez peu (goût proche du neutre), jamais ce qui ressemble à ce que
@@ -4386,6 +4396,12 @@ export default function App() {
                                   {item.type} • {item.annee} • {item.duree} • Réal. {item.realisateur}
                                 </p>
 
+                                {item.pickReason && (
+                                  <p className="mt-2 text-sm font-bold text-[#C85A32]">
+                                    {item.pickReason}
+                                  </p>
+                                )}
+
                                 <p className="mt-3 line-clamp-3 text-xs leading-relaxed text-[#5C544B]">
                                   {item.synopsis}
                                 </p>
@@ -5355,6 +5371,13 @@ export default function App() {
                         </div>
                       )}
                       {selectedItem.ambiance && <p className="bf-detail-tagline">{selectedItem.ambiance}</p>}
+                      {(() => {
+                        // Raison recalculée avec le moteur actuel, pas celle
+                        // écrite au moment de l'ajout.
+                        if (selectedItem.statut === 'vu') return null;
+                        const why = isWanted(selectedItem) ? 'Vous aviez envie de le voir' : whyFor(selectedItem, tasteProfile);
+                        return why ? <p className="mb-2 text-sm font-bold text-[#E07A5F]">❤️ {why}</p> : null;
+                      })()}
                       <p className="bf-detail-synopsis">{selectedItem.synopsis}</p>
                       {isEnrichingModal && (
                         <p className="bf-detail-loading">
