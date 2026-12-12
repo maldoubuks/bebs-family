@@ -288,6 +288,9 @@ function isEligibleTmdbCandidate(item) {
   // (Désenchantées) : peu d'avis suffisent, mais la note doit être plus haute.
   const frenchSeries = isSeries && String(item?.original_language || item?.originalLanguage || '').startsWith('fr');
   if (frenchSeries) return hasModernRelease(item) && ((rating >= 7 && voteCount >= 12) || (rating >= 7.5 && voteCount >= 5));
+  // Films français : aussi peu notés sur TMDB, 30 avis suffisent.
+  const frenchMovie = !isSeries && String(item?.original_language || item?.originalLanguage || '').startsWith('fr');
+  if (frenchMovie) return hasModernRelease(item) && rating >= 6.3 && voteCount >= 30;
   return hasModernRelease(item) && rating >= MINIMUM_TMDB_RATING && voteCount >= (isSeries ? 40 : 80);
 }
 
@@ -1936,13 +1939,19 @@ export default function App() {
                 const spec = mood?.[mediaType] || {};
                 if (spec.genres) params.set('with_genres', spec.genres);
                 if (spec.keywords) params.set('with_keywords', spec.keywords);
-                if (spec.without) params.set('without_genres', spec.without);
+                // Palier large : on ne garde que les exclusions évidentes.
+                if (spec.without) params.set('without_genres', custom.wide ? '16,27,10764,10767' : spec.without);
                 if (mood?.language) params.set('with_original_language', mood.language);
                 else if (custom.language !== 'ALL') params.set('with_original_language', custom.language);
                 if (custom.strict) {
                   const [minVote, minCount] = qualityFor(moodValue ? [moodValue] : [], mediaType);
                   params.set('vote_average.gte', String(minVote));
                   params.set('vote_count.gte', String(custom.order === 'recent' ? Math.round(minCount / 3) : minCount));
+                }
+                if (custom.wide) {
+                  // Films français : peu d'avis sur TMDB, on ne les pénalise pas.
+                  params.set('vote_average.gte', '6');
+                  params.set('vote_count.gte', mediaType === 'movie' ? '30' : '15');
                 }
                 if (custom.order === 'top') params.set('sort_by', 'vote_count.desc');
                 if (custom.order === 'recent') params.set(dateKey, recentFrom);
@@ -2040,6 +2049,15 @@ export default function App() {
         await handleMassImportFromTmdb(key, quantity, { ...custom, strict: false });
         return;
       }
+      if (custom && !custom.wide && addedCount < quantity && !failedCount) {
+        if (addedCount) notify(`${addedCount} titres ajoutés. J’élargis un peu pour en trouver d’autres…`);
+        else notify('J’élargis un peu la recherche (films moins connus, styles voisins)…');
+        setIsMassImportingTmdb(false);
+        await handleMassImportFromTmdb(key, quantity - addedCount, { ...custom, strict: false, wide: true, alreadyAdded: addedCount });
+        return;
+      }
+      addedCount += custom?.alreadyAdded || 0;
+      verifiedCount += custom?.alreadyAdded || 0;
       notify(
         addedCount > 0
           ? `${addedCount} titres ajoutés, ${verifiedCount} disponibilités vérifiées. Les autres seront vérifiées à l’ouverture de leur fiche.${failedCount ? ` ${failedCount} titres n’ont pas pu être ajoutés.` : ''}`
