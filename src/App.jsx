@@ -282,6 +282,8 @@ function hasCommunityQuality(item) {
 }
 
 function isEligibleTmdbCandidate(item) {
+  // Téléréalité (10764), talk-show (10767), infos (10763) : jamais importés.
+  if ((item?.genre_ids || []).some((id) => [10763, 10764, 10767].includes(id))) return false;
   const rating = Number(item?.tmdbVote ?? item?.vote_average);
   const voteCount = Number(item?.tmdbVoteCount ?? item?.vote_count);
   const isSeries = item?.type === 'Série' || item?.media_type === 'tv' || item?.tmdbMediaType === 'tv';
@@ -295,8 +297,14 @@ function isEligibleTmdbCandidate(item) {
   return hasModernRelease(item) && rating >= MINIMUM_TMDB_RATING && voteCount >= (isSeries ? 40 : 80);
 }
 
+// Téléréalité, talk-shows, jeux, infos, catch : pas des films ni des séries
+// à regarder ensemble. Jamais proposés, et masqués s'ils ont été importés.
+function isShowTv(item) {
+  return /reality|téléréalité|talk|news|jeu télévisé/i.test((item?.genres || []).join(' '));
+}
+
 function isEligibleCatalogItem(item) {
-  return hasModernRelease(item) && hasCommunityQuality(item);
+  return !(item.statut !== 'vu' && isShowTv(item)) && hasModernRelease(item) && hasCommunityQuality(item);
 }
 
 // Les titres importés de TMDB n'ont pas d'étiquettes : on les déduit des genres,
@@ -2754,7 +2762,6 @@ export default function App() {
         myPlatforms.includes(normalizePlatformName(provider.name))
       ));
     // Téléréalité, talk-shows, infos : jamais recommandés.
-    const isShowTv = (item) => /reality|téléréalité|talk|news/i.test((item.genres || []).join(' '));
     const unseen = availableCatalog.filter((item) => item.statut !== 'vu' && !isShowTv(item));
     // Même moteur que « Ce soir » : vos goûts (par rapport à votre moyenne)
     // + une note TMDB fiable. Une seule façon de juger un film dans l'app.
@@ -5354,9 +5361,13 @@ export default function App() {
                         </div>
                       )}
                       {selectedItem.ambiance && <p className="bf-detail-tagline">{selectedItem.ambiance}</p>}
-                      {selectedItem.recoReason && (
-                        <p className="mb-2 text-sm font-bold text-[#E07A5F]">❤️ {selectedItem.recoReason}</p>
-                      )}
+                      {(() => {
+                        // Raison recalculée avec le moteur actuel, pas celle
+                        // écrite au moment de l'ajout.
+                        if (selectedItem.statut === 'vu') return null;
+                        const why = isWanted(selectedItem) ? 'Vous aviez envie de le voir' : whyFor(selectedItem, tasteProfile);
+                        return why ? <p className="mb-2 text-sm font-bold text-[#E07A5F]">❤️ {why}</p> : null;
+                      })()}
                       <p className="bf-detail-synopsis">{selectedItem.synopsis}</p>
                       {isEnrichingModal && (
                         <p className="bf-detail-loading">
