@@ -14,6 +14,15 @@ export const TONIGHT_MOODS = [
     match: /comédie/
   },
   {
+    value: 'bande', emoji: '👯', label: 'Bande de potes & secrets de famille', desc: 'Choral, humain, générationnel',
+    movie: { genres: '18|35', without: '28,53,80,27,10752,878,14,9648' },
+    tv: { genres: '18|35', without: '10759,80,10765,9648' },
+    language: 'fr',
+    quality: { movie: [6.5, 150], tv: [7.0, 30] },
+    match: /drame|comédie/,
+    exclude: /thriller|crime|action|horreur|guerre|science|fantas|mystère|policier/
+  },
+  {
     value: 'fresque', emoji: '⚔️', label: 'Grande fresque, aventure', desc: 'Du souffle, des destins',
     movie: { genres: '12|36|10752' }, tv: { genres: '10759|10768' },
     match: /aventure|histoire|guerre|war/
@@ -165,7 +174,8 @@ export const scoreTonight = (item, profile, moodValues) => {
   const moodFit = (item.matchedMood && moods.includes(item.matchedMood)) || moods.some((value) => {
     const mood = TONIGHT_MOOD_MAP[value];
     if (!mood?.match) return false;
-    if (value === 'comedy_fr' && !isFrenchTitle(item)) return false;
+    if (mood.language === 'fr' && !isFrenchTitle(item)) return false;
+    if (mood.exclude?.test(text)) return false;
     return mood.match.test(text);
   }) ? 6 : 0;
   // Votre goût de base (comédie française) ne compte que sans envie précise.
@@ -233,3 +243,28 @@ export const clearTonightPick = () => {
     localStorage.removeItem(PICK_KEY);
   } catch {}
 };
+
+// Films repères de Malo : à cocher dans le Profil seulement s'ils ont été vus
+// et adorés, pour que le moteur apprenne de vrais avis.
+export const REFERENCE_FILMS = [
+  { titre: 'Les Petits Mouchoirs', year: 2010, by: 'Guillaume Canet' },
+  { titre: 'Nous finirons ensemble', year: 2019, by: 'Guillaume Canet' },
+  { titre: 'Juste une illusion', year: 2025, by: 'Éric Toledano & Olivier Nakache' },
+  { titre: 'Je verrai toujours vos visages', year: 2023, by: 'Jeanne Herry' },
+  { titre: 'Le Sens de la fête', year: 2017, by: 'Éric Toledano & Olivier Nakache' },
+  { titre: 'Hors normes', year: 2019, by: 'Éric Toledano & Olivier Nakache' },
+  { titre: 'Intouchables', year: 2011, by: 'Éric Toledano & Olivier Nakache' },
+  { titre: "L'Auberge espagnole", year: 2002, by: 'Cédric Klapisch' },
+  { titre: 'Les Poupées russes', year: 2005, by: 'Cédric Klapisch' },
+  { titre: 'Casse-tête chinois', year: 2013, by: 'Cédric Klapisch' },
+  { titre: 'En corps', year: 2022, by: 'Cédric Klapisch' },
+  { titre: 'Le Grand Bain', year: 2018, by: 'Gilles Lellouche' },
+  { titre: 'Pupille', year: 2018, by: 'Jeanne Herry' },
+  { titre: 'Le Cœur des hommes', year: 2003, by: 'Marc Esposito' },
+  { titre: 'Hippocrate', year: 2014, by: 'Thomas Lilti' },
+  { titre: 'Un métier sérieux', year: 2023, by: 'Thomas Lilti' },
+  { titre: 'Mon roi', year: 2015, by: 'Maïwenn' },
+  { titre: 'Le Prénom', year: 2012, by: 'Alexandre de La Patellière & Matthieu Delaporte' },
+  { titre: 'Tout ce qui brille', year: 2010, by: 'Géraldine Nakache & Hervé Mimran' },
+  { titre: 'Samba', year: 2014, by: 'Éric Toledano & Olivier Nakache' }
+];

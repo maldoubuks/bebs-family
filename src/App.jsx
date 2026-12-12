@@ -58,7 +58,8 @@ import {
   pickTonight,
   saveTonightPick,
   readTonightPick,
-  clearTonightPick
+  clearTonightPick,
+  REFERENCE_FILMS
 } from './tonight';
 
 // ============================================================================
@@ -1612,7 +1613,7 @@ export default function App() {
   // --------------------------------------------------------------------------
   // D. INTÉGRATION OFFICIELLE API TMDB + HYDRATATION AUTO DES AFFICHES HD
   // --------------------------------------------------------------------------
-  const fetchFullTmdbItem = async (tmdbId, mediaType, apiKeyToUse) => {
+  const fetchFullTmdbItem = async (tmdbId, mediaType, apiKeyToUse, { skipQuality = false } = {}) => {
     const key = apiKeyToUse || tmdbApiKey;
     if (!key) return null;
     try {
@@ -1630,11 +1631,12 @@ export default function App() {
       const tmdbVoteCount = Number(d.vote_count) || 0;
       const minimumVotes = mediaType === 'tv' ? 40 : 80;
       if (
+        !skipQuality && (
         !Number.isInteger(annee) ||
         annee < MINIMUM_RELEASE_YEAR ||
         tmdbVote < MINIMUM_TMDB_RATING ||
         tmdbVoteCount < minimumVotes
-      ) return null;
+      )) return null;
 
       let duree = '1h45';
       let dureeMin = 105;
@@ -1868,6 +1870,7 @@ export default function App() {
                 const spec = mood?.[mediaType] || {};
                 if (spec.genres) params.set('with_genres', spec.genres);
                 if (spec.keywords) params.set('with_keywords', spec.keywords);
+                if (spec.without) params.set('without_genres', spec.without);
                 if (mood?.language) params.set('with_original_language', mood.language);
                 else if (custom.language !== 'ALL') params.set('with_original_language', custom.language);
                 if (custom.strict) {
@@ -2026,6 +2029,90 @@ export default function App() {
 
     return () => clearTimeout(timer);
   }, [searchQuery, tmdbApiKey, activeTab, myPlatforms]);
+
+  // Films repères : ajoutés comme « vus » et notés « Trop bien » pour la ou
+  // les personnes choisies. Le moteur s'en sert comme de vos autres avis.
+  const [referenceStatus, setReferenceStatus] = useState({});
+  const findReferenceInCatalog = (ref) => {
+    const id = referenceStatus[ref.titre]?.tmdbId;
+    const norm = (value) => String(value || '').toLowerCase().replace(/[’']/g, "'").trim();
+    return catalog.find((item) =>
+      (id && item.tmdbId === id && item.tmdbMediaType === 'movie') || norm(item.titre) === norm(ref.titre)
+    );
+  };
+
+  const handleAddReference = async (ref, who) => {
+    if (!tmdbApiKey) return;
+    setReferenceStatus((current) => ({ ...current, [ref.titre]: { ...current[ref.titre], state: 'loading' } }));
+    const notes = who === 'both'
+      ? { noteMalo: 'trop_bien', noteMomo: 'trop_bien', notSeenMaloAt: null, notSeenMomoAt: null }
+      : who === 'malo'
+        ? { noteMalo: 'trop_bien', notSeenMaloAt: null }
+        : { noteMomo: 'trop_bien', notSeenMomoAt: null };
+    try {
+      let existing = findReferenceInCatalog(ref);
+      let tmdbId = existing?.tmdbId || referenceStatus[ref.titre]?.tmdbId;
+      if (!existing && !tmdbId) {
+        const search = async (withYear) => {
+          const params = new URLSearchParams({ api_key: tmdbApiKey, language: 'fr-FR', query: ref.titre });
+          if (withYear) params.set('year', String(ref.year));
+          const res = await fetch(`https://api.themoviedb.org/3/search/movie?${params.toString()}`);
+          if (!res.ok) return null;
+          const data = await res.json();
+          return (data.results || [])[0] || null;
+        };
+        const hit = (await search(true)) || (await search(false));
+        if (!hit) {
+          setReferenceStatus((current) => ({ ...current, [ref.titre]: { state: 'missing' } }));
+          return;
+        }
+        tmdbId = hit.id;
+        existing = catalog.find((item) => item.tmdbId === tmdbId && item.tmdbMediaType === 'movie');
+      }
+
+      if (existing) {
+        const updates = { statut: 'vu', ...notes };
+        setCatalog((prev) => {
+          const next = prev.map((item) => (item.id === existing.id ? { ...item, ...updates } : item));
+          saveCatalogBackup(next);
+          return next;
+        });
+        if (user && !offlineMode) {
+          await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family', existing.id), updates);
+        }
+      } else {
+        const full = await fetchFullTmdbItem(tmdbId, 'movie', undefined, { skipQuality: true });
+        if (!full) {
+          setReferenceStatus((current) => ({ ...current, [ref.titre]: { state: 'missing' } }));
+          return;
+        }
+        const newDoc = {
+          ...full,
+          id: `tmdb-movie-${tmdbId}`,
+          statut: 'vu',
+          noteMalo: null,
+          noteMomo: null,
+          commentaire: '',
+          ...notes
+        };
+        if (user && !offlineMode) {
+          await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family', newDoc.id), newDoc);
+        } else {
+          setCatalog((prev) => {
+            const next = [newDoc, ...prev];
+            saveCatalogBackup(next);
+            return next;
+          });
+        }
+      }
+      setReferenceStatus((current) => ({ ...current, [ref.titre]: { state: 'done', tmdbId } }));
+      notify(`🤩 « ${ref.titre} » ajouté à vos films repères.`);
+    } catch (err) {
+      console.error('Unable to add reference film:', err);
+      setReferenceStatus((current) => ({ ...current, [ref.titre]: { state: 'error' } }));
+      notify('Impossible d’ajouter ce film. Réessaie.');
+    }
+  };
 
   const handleImportSingleTmdb = async (rawResult, markWatched = false) => {
     setImportingId(rawResult.id);
@@ -3375,8 +3462,9 @@ export default function App() {
                         else if (languages.length) params.set('with_original_language', languages.join('|'));
                         if (answersToUse.style?.includes('animation')) {
                           params.set('with_genres', spec.genres ? `16,${spec.genres}` : '16');
+                          if (spec.without) params.set('without_genres', spec.without);
                         } else {
-                          params.set('without_genres', '16');
+                          params.set('without_genres', spec.without ? `16,${spec.without}` : '16');
                         }
                         if (mType === 'movie' && durations.includes('short') && !durations.includes('medium')) {
                           params.set('with_runtime.lte', '105');
@@ -3462,7 +3550,8 @@ export default function App() {
                 }
                 const gStr = (item.genres || []).join(' ').toLowerCase();
                 if (moodValues.length && !moodValues.some((value) => {
-                  if (value === 'comedy_fr' && !isFrenchTitle(item)) return false;
+                  if (TONIGHT_MOOD_MAP[value].language === 'fr' && !isFrenchTitle(item)) return false;
+                  if (TONIGHT_MOOD_MAP[value].exclude?.test(gStr)) return false;
                   if (!TONIGHT_MOOD_MAP[value].match) return false;
                   return TONIGHT_MOOD_MAP[value].match.test(gStr);
                 })) return false;
@@ -4349,6 +4438,52 @@ export default function App() {
         {/* ==================================================================== */}
         {activeTab === 'dna_deploy' && (
           <div className="space-y-6">
+            <section className="rounded-2xl border border-[#2e2e2e] bg-[#181818] p-5 text-[#ffffff] sm:p-6">
+              <h2 className="text-xl font-black">Vos films repères</h2>
+              <p className="mt-1 text-sm text-[#a3a3a3]">
+                Cochez seulement ceux que vous avez vus et adorés : ils comptent comme vos autres avis pour « Ce soir ».
+              </p>
+              <ul className="mt-4 divide-y divide-[#2a2a2a]">
+                {REFERENCE_FILMS.map((ref) => {
+                  const inCatalog = findReferenceInCatalog(ref);
+                  const status = referenceStatus[ref.titre]?.state;
+                  const maloLoved = inCatalog?.noteMalo === 'trop_bien';
+                  const momoLoved = inCatalog?.noteMomo === 'trop_bien';
+                  const choice = (who, label, active) => (
+                    <button
+                      type="button"
+                      disabled={status === 'loading' || active}
+                      onClick={() => handleAddReference(ref, who)}
+                      className={`rounded-full border px-3 py-1 text-xs font-bold transition ${
+                        active
+                          ? 'border-[#E50914] bg-[#E50914] text-[#ffffff]'
+                          : 'border-[#3a3a3a] bg-[#242424] text-[#d4d4d4] hover:border-[#777777]'
+                      } disabled:cursor-default`}
+                    >
+                      {label}
+                    </button>
+                  );
+                  return (
+                    <li key={ref.titre} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-extrabold">{ref.titre}</p>
+                        <p className="text-xs text-[#8a8a8a]">
+                          {ref.by} • {ref.year}
+                          {status === 'loading' && ' • ajout…'}
+                          {status === 'missing' && ' • introuvable sur TMDB'}
+                          {status === 'error' && ' • erreur, réessayez'}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 flex-wrap gap-1.5">
+                        {choice('both', '🤩 Tous les deux', maloLoved && momoLoved)}
+                        {choice('malo', 'Malo', maloLoved)}
+                        {choice('momo', 'Momo', momoLoved)}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
             {/* Profil ADN Malo & Momo */}
             <section className="rounded-3xl border border-[#E8DFD3] bg-white p-6 shadow-2xs">
               <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
