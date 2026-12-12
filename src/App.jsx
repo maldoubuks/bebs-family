@@ -1987,6 +1987,130 @@ export default function App() {
     }
   };
 
+  // Import « selon nos goûts » : on part des films que vous avez adorés
+  // (8/10 et plus) et on va chercher ce que TMDB recommande « dans le même
+  // esprit ». Chaque candidat est noté selon vos goûts ; seuls les meilleurs
+  // entrent, avec la raison de leur présence.
+  const handleTasteImport = async (quantity = 60) => {
+    const key = tmdbApiKey;
+    if (!key) {
+      setShowTmdbModal(true);
+      return;
+    }
+    const best = (item) => Math.max(personScore(item, 'malo') ?? -1, personScore(item, 'momo') ?? -1);
+    const seeds = catalog
+      .map((item) => ({ item, score: best(item), ref: String(item.id).match(/^tmdb-(movie|tv)-(\d+)$/) }))
+      .filter((entry) => entry.ref && entry.score >= 8)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 30);
+    if (seeds.length === 0) {
+      notify('Notez d’abord quelques films que vous avez adorés (8/10 et plus) dans Critiquer.');
+      return;
+    }
+
+    setIsMassImportingTmdb(true);
+    setImportProgress({ done: 0, total: quantity });
+    notify(`Recherche de films dans l’esprit de vos ${seeds.length} coups de cœur…`);
+    try {
+      const existingIds = new Set(catalog.map((item) => item.id));
+      const existingTitles = new Set(catalog.map((item) => item.titre.toLowerCase().trim()));
+      const tasteProfile = buildTasteProfile(catalog);
+
+      // 1. Recommandations TMDB de chaque coup de cœur, regroupées.
+      const pool = new Map();
+      await Promise.all(seeds.map(async ({ item, score, ref }) => {
+        const [, mediaType, tmdbId] = ref;
+        try {
+          const response = await fetch(`https://api.themoviedb.org/3/${mediaType}/${tmdbId}/recommendations?api_key=${key}&language=fr-FR&page=1`);
+          if (!response.ok) return;
+          const data = await response.json();
+          (data.results || []).forEach((entry, rank) => {
+            const type = entry.media_type || mediaType;
+            if (type !== 'movie' && type !== 'tv') return;
+            const docId = `tmdb-${type}-${entry.id}`;
+            const title = (entry.title || entry.name || '').toLowerCase().trim();
+            if (!title || existingIds.has(docId) || existingTitles.has(title)) return;
+            if (!isEligibleTmdbCandidate({ ...entry, media_type: type })) return;
+            const current = pool.get(docId) || { entry: { ...entry, media_type: type }, weight: 0, because: [] };
+            // Plus le film source est aimé et plus la reco est haute, plus elle compte.
+            current.weight += (score - 7) * (1 - rank / 40);
+            if (current.because.length < 2) current.because.push(item.titre);
+            pool.set(docId, current);
+          });
+        } catch (err) {
+          console.error('Recommendations failed for', item.titre, err);
+        }
+      }));
+
+      // 2. On garde les plus soutenus, puis on vérifie fiche, plateforme et goûts.
+      const shortlist = [...pool.entries()]
+        .sort((a, b) => b[1].weight - a[1].weight)
+        .slice(0, quantity * 3);
+      const scored = [];
+      let nextIndex = 0;
+      const workers = Array.from({ length: 6 }, async () => {
+        while (nextIndex < shortlist.length) {
+          const [docId, info] = shortlist[nextIndex];
+          nextIndex += 1;
+          try {
+            const full = await fetchFullTmdbItem(info.entry.id, info.entry.media_type, key);
+            if (!full || !hasNoCostOffer(full)) continue;
+            const taste = tasteScore(full, tasteProfile);
+            if (taste < 0) continue;
+            scored.push({ docId, full, info, total: taste + info.weight });
+          } catch (err) {
+            console.error(`Unable to check ${docId}:`, err);
+          }
+          setImportProgress({ done: Math.min(quantity, scored.length), total: quantity });
+        }
+      });
+      await Promise.all(workers);
+
+      // 3. Les meilleurs entrent, avec leur raison.
+      const chosen = scored.sort((a, b) => b.total - a.total).slice(0, quantity);
+      let addedCount = 0;
+      for (const { docId, full, info } of chosen) {
+        const title = full.titre.toLowerCase().trim();
+        if (existingTitles.has(title)) continue;
+        existingTitles.add(title);
+        const newDoc = {
+          ...full,
+          id: docId,
+          statut: 'pas_vu',
+          noteMalo: null,
+          noteMomo: null,
+          commentaire: '',
+          recoReason: `Parce que vous avez adoré ${info.because.join(' et ')}`
+        };
+        try {
+          if (user && !offlineMode) {
+            await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family', docId), newDoc);
+          } else {
+            setCatalog((prev) => {
+              const next = [newDoc, ...prev];
+              saveCatalogBackup(next);
+              return next;
+            });
+          }
+          addedCount += 1;
+        } catch (err) {
+          console.error(`Unable to add ${docId}:`, err);
+        }
+      }
+      notify(
+        addedCount > 0
+          ? `${addedCount} titres ajoutés, choisis d’après vos coups de cœur.`
+          : 'Rien de nouveau qui vous ressemble pour l’instant. Notez quelques films de plus et réessayez.'
+      );
+    } catch (err) {
+      console.error(err);
+      notify('Impossible de chercher des films pour l’instant. Réessaie dans un instant.');
+    } finally {
+      setIsMassImportingTmdb(false);
+      setImportProgress(null);
+    }
+  };
+
   const handleSaveTmdbKey = async (e) => {
     e.preventDefault();
     const cleaned = tmdbKeyInput.trim() || DEFAULT_TMDB_API_KEY;
@@ -2607,14 +2731,60 @@ export default function App() {
     }
   };
 
+  // « Ce soir » suit vos notes en direct : dès qu'une note change, les idées
+  // affichées sont reclassées avec vos goûts à jour, et un titre que vous
+  // venez de noter (donc déjà vu) disparaît.
+  const ratingsKey = useMemo(
+    () => catalog.map((item) => `${item.id}:${item.scoreMalo ?? item.noteMalo ?? ''}:${item.scoreMomo ?? item.noteMomo ?? ''}`).join('|'),
+    [catalog]
+  );
+  const lastRatingsKey = useRef(ratingsKey);
+  useEffect(() => {
+    if (lastRatingsKey.current === ratingsKey) return;
+    lastRatingsKey.current = ratingsKey;
+    setQuizResults((prev) => {
+      if (!prev.length) return prev;
+      const byId = new Map(catalog.map((item) => [item.id, item]));
+      const stillUnseen = prev.filter((result) => {
+        const inCatalog = byId.get(result.id);
+        return !inCatalog || (personScore(inCatalog, 'malo') === null && personScore(inCatalog, 'momo') === null);
+      });
+      return pickTonight(stillUnseen, buildTasteProfile(catalog));
+    });
+  }, [ratingsKey, catalog]);
+
+  const swipeOrderRef = useRef([]);
+  // Critiquer sert aussi de calibrage : les films les plus connus d'abord
+  // (ceux qu'on a le plus de chances d'avoir vus), en alternant les genres
+  // pour apprendre vite ce que vous aimez… et ce que vous n'aimez pas.
   const swipeQueue = useMemo(() => {
-    return enrichedCatalog.filter((item) => {
+    const pending = enrichedCatalog.filter((item) => {
       const maloAnswered = Boolean(item.noteMalo || item.notSeenMaloAt);
       const momoAnswered = Boolean(item.noteMomo || item.notSeenMomoAt);
       if (voterMode === 'both') return !(maloAnswered && momoAnswered);
       if (voterMode === 'malo') return !maloAnswered;
       return !momoAnswered;
     });
+    const fame = (item) => Number(item.tmdbVoteCount ?? item.vote_count ?? 0);
+    const tags = (item) => (item.genres || []).slice(0, 2);
+    const byId = new Map(pending.map((item) => [item.id, item]));
+    // L'ordre est figé pour la session : répondre à une carte ne rebat pas le
+    // paquet, les nouveaux titres s'ajoutent à la suite.
+    const kept = swipeOrderRef.current.filter((id) => byId.has(id));
+    const keptSet = new Set(kept);
+    const fresh = pending.filter((item) => !keptSet.has(item.id)).sort((x, y) => fame(y) - fame(x));
+    const recent = kept.slice(-2).map((id) => tags(byId.get(id))).flat();
+    while (fresh.length) {
+      // Le plus connu qui ne partage pas un genre avec les deux cartes précédentes.
+      let index = fresh.findIndex((item) => !tags(item).some((tag) => recent.includes(tag)));
+      if (index < 0 || index > 25) index = 0;
+      const [next] = fresh.splice(index, 1);
+      kept.push(next.id);
+      recent.push(...tags(next));
+      recent.splice(0, Math.max(0, recent.length - 4));
+    }
+    swipeOrderRef.current = kept;
+    return kept.map((id) => byId.get(id));
   }, [enrichedCatalog, voterMode]);
 
   const currentSwipeCard = useMemo(() => {
@@ -3068,6 +3238,15 @@ export default function App() {
                         {quantity} titres
                       </button>
                     ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowImportMenu(false);
+                        handleTasteImport(60);
+                      }}
+                    >
+                      ❤️ Selon nos goûts (60 titres)
+                    </button>
                     <button
                       type="button"
                       onClick={() => {
@@ -4759,6 +4938,9 @@ export default function App() {
                         </div>
                       )}
                       {selectedItem.ambiance && <p className="bf-detail-tagline">{selectedItem.ambiance}</p>}
+                      {selectedItem.recoReason && (
+                        <p className="mb-2 text-sm font-bold text-[#E07A5F]">❤️ {selectedItem.recoReason}</p>
+                      )}
                       <p className="bf-detail-synopsis">{selectedItem.synopsis}</p>
                       {isEnrichingModal && (
                         <p className="bf-detail-loading">
