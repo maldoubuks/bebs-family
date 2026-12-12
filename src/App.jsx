@@ -61,6 +61,7 @@ import {
   clearTonightPick,
   REFERENCE_FILMS
 } from './tonight';
+import { UGC_SESSIONS, readUgcDone, writeUgcDone, prettyTitle, formatSessionDate } from './ugc.js';
 import { ScoreButtons, ScoreBadge, personScore, personWeight, scoreFields, scoreLabel, formatScore } from './scores.jsx';
 
 // ============================================================================
@@ -2243,6 +2244,143 @@ export default function App() {
     }
   };
 
+  // ==========================================================================
+  // Séances UGC (temporaire) : chaque film réservé est forcément vu, il ne
+  // reste qu'à le noter. Les notes vont dans la base comme les autres.
+  // ==========================================================================
+  const [ugcDone, setUgcDone] = useState(() => readUgcDone());
+  const [ugcOpen, setUgcOpen] = useState(false);
+  const [ugcWho, setUgcWho] = useState('both');
+  const [ugcMatches, setUgcMatches] = useState({});
+  const [ugcSaving, setUgcSaving] = useState(false);
+  const ugcPending = useMemo(() => UGC_SESSIONS.filter((session) => !ugcDone[session.key]), [ugcDone]);
+  const ugcCurrent = ugcPending[0] || null;
+
+  const markUgc = (key, value) => {
+    setUgcDone((prev) => {
+      const next = { ...prev, [key]: value };
+      writeUgcDone(next);
+      return next;
+    });
+  };
+
+  // Retrouve le film sur TMDB (année de la séance, puis l'année d'avant, puis sans année).
+  useEffect(() => {
+    if (!ugcOpen || !ugcCurrent || !tmdbApiKey || ugcMatches[ugcCurrent.key] !== undefined) return;
+    let cancelled = false;
+    (async () => {
+      const year = Number(ugcCurrent.date.slice(0, 4));
+      const query = prettyTitle(ugcCurrent.titre);
+      // On préfère le titre exact (« Une vie » ≠ « Une vie rêvée »), sinon le
+      // premier résultat trouvé.
+      const norm = (value) => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+      let hit = null;
+      let fallback = null;
+      for (const y of [year, year - 1, null]) {
+        const params = new URLSearchParams({ api_key: tmdbApiKey, language: 'fr-FR', query });
+        if (y) params.set('primary_release_year', String(y));
+        try {
+          const res = await fetch(`https://api.themoviedb.org/3/search/movie?${params.toString()}`);
+          const results = res.ok ? (await res.json()).results || [] : [];
+          hit = results.find((entry) => norm(entry.title) === norm(query) || norm(entry.original_title) === norm(query)) || null;
+          if (!fallback) fallback = results[0] || null;
+        } catch {
+          hit = null;
+        }
+        if (hit) break;
+      }
+      hit = hit || fallback;
+      if (!cancelled) setUgcMatches((prev) => ({ ...prev, [ugcCurrent.key]: hit }));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [ugcOpen, ugcCurrent, tmdbApiKey, ugcMatches]);
+
+  const openUgc = () => {
+    window.history.pushState({ bfUgc: true }, '');
+    setUgcOpen(true);
+  };
+  const closeUgc = () => {
+    if (window.history.state?.bfUgc) window.history.back();
+    setUgcOpen(false);
+  };
+  useEffect(() => {
+    if (!ugcOpen) return undefined;
+    const onPop = () => setUgcOpen(false);
+    const onKey = (event) => {
+      if (event.key === 'Escape') closeUgc();
+    };
+    window.addEventListener('popstate', onPop);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      window.removeEventListener('keydown', onKey);
+    };
+  });
+
+  const handleUgcRate = async (score) => {
+    const session = ugcCurrent;
+    const hit = session ? ugcMatches[session.key] : null;
+    if (!session || !hit || ugcSaving) return;
+    setUgcSaving(true);
+    const notes = {
+      ...(ugcWho !== 'momo' ? scoreFields('malo', score) : {}),
+      ...(ugcWho !== 'malo' ? scoreFields('momo', score) : {})
+    };
+    try {
+      const existing = catalog.find((item) => item.id === `tmdb-movie-${hit.id}` || (item.tmdbId === hit.id && item.tmdbMediaType === 'movie'));
+      if (existing) {
+        const updates = { statut: 'vu', ...notes };
+        setCatalog((prev) => {
+          const next = prev.map((item) => (item.id === existing.id ? { ...item, ...updates } : item));
+          saveCatalogBackup(next);
+          return next;
+        });
+        if (user && !offlineMode) {
+          await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family', existing.id), updates);
+        }
+      } else {
+        const full = await fetchFullTmdbItem(hit.id, 'movie', undefined, { skipQuality: true });
+        if (!full) throw new Error('TMDB details unavailable');
+        const newDoc = {
+          ...full,
+          id: `tmdb-movie-${hit.id}`,
+          statut: 'vu',
+          noteMalo: null,
+          noteMomo: null,
+          commentaire: '',
+          ...notes
+        };
+        if (user && !offlineMode) {
+          await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family', newDoc.id), newDoc);
+        } else {
+          setCatalog((prev) => {
+            const next = [newDoc, ...prev];
+            saveCatalogBackup(next);
+            return next;
+          });
+        }
+      }
+      markUgc(session.key, 'rated');
+      if (ugcPending.length === 1) {
+        notify('🎟️ Toutes vos séances UGC sont notées. Merci !');
+        closeUgc();
+      }
+    } catch (err) {
+      console.error('Unable to save UGC rating:', err);
+      notify('Impossible d’enregistrer cette note. Réessaie.');
+    } finally {
+      setUgcSaving(false);
+    }
+  };
+
+  const handleUgcSkip = () => {
+    if (!ugcCurrent) return;
+    markUgc(ugcCurrent.key, 'skipped');
+    if (ugcPending.length === 1) closeUgc();
+  };
+
   const handleImportSingleTmdb = async (rawResult, markWatched = false) => {
     setImportingId(rawResult.id);
     const mediaType = rawResult.media_type || rawResult.tmdbMediaType;
@@ -3124,6 +3262,72 @@ export default function App() {
         isCinemaHome ? 'cinema-home-view bg-[#0b0b0b] text-white' : 'cinema-interior-view bg-[#0b0b0b] text-white'
       }`}
     >
+      {ugcOpen && ugcCurrent && (() => {
+        const hit = ugcMatches[ugcCurrent.key];
+        const done = UGC_SESSIONS.length - ugcPending.length;
+        return (
+          <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/80 sm:items-center" role="dialog" aria-modal="true" aria-label="Mes séances UGC">
+            <div className="flex max-h-[100dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl bg-[#181818] text-white sm:rounded-3xl">
+              <div className="flex items-center justify-between gap-3 border-b border-white/10 px-5 py-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-black uppercase tracking-wider text-[#E50914]">Mes séances UGC</p>
+                  <p className="text-xs text-[#a3a3a3]">{done + 1} sur {UGC_SESSIONS.length}</p>
+                </div>
+                <div className="flex shrink-0 rounded-full bg-[#242424] p-1 text-xs font-extrabold">
+                  {[['both', 'À deux'], ['malo', 'Malo seul']].map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      aria-pressed={ugcWho === id}
+                      onClick={() => setUgcWho(id)}
+                      className={`rounded-full px-3 py-1.5 ${ugcWho === id ? 'bg-[#E50914] text-white' : 'text-[#a3a3a3]'}`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex min-h-0 flex-1 gap-4 overflow-y-auto px-5 py-4">
+                <div className="h-36 w-24 shrink-0 overflow-hidden rounded-xl bg-[#242424]">
+                  {hit?.poster_path && (
+                    <img src={`https://image.tmdb.org/t/p/w185${hit.poster_path}`} alt="" className="h-full w-full object-cover" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-xl font-extrabold leading-tight">{hit?.title || prettyTitle(ugcCurrent.titre)}</h2>
+                  {hit?.release_date && <p className="mt-1 text-sm text-[#a3a3a3]">Sorti en {hit.release_date.slice(0, 4)}</p>}
+                  <p className="mt-2 text-sm text-[#d4d4d4]">
+                    Vu le {formatSessionDate(ugcCurrent.date)}
+                    {ugcCurrent.seances > 1 ? ` (${ugcCurrent.seances} séances)` : ''}
+                  </p>
+                  <p className="text-sm text-[#8a8a8a]">{ugcCurrent.cinema}</p>
+                  {hit === null && (
+                    <p className="mt-2 text-sm font-bold text-[#E07A5F]">Film introuvable sur TMDB : passez-le.</p>
+                  )}
+                </div>
+              </div>
+
+              <div className="border-t border-white/10 px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
+                <div className="mb-2 flex h-5 items-center justify-between">
+                  <span className="text-xs font-black uppercase tracking-wider text-[#C85A32]">
+                    {ugcWho === 'both' ? 'Votre note' : 'Note de Malo'}
+                  </span>
+                  <span className="text-[11px] font-bold text-[#8a8a8a]">{ugcSaving ? 'Enregistrement…' : 'Un clic suffit'}</span>
+                </div>
+                <div className={hit ? '' : 'pointer-events-none opacity-40'}>
+                  <ScoreButtons value={null} onPick={handleUgcRate} />
+                </div>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <button type="button" onClick={closeUgc} className="bf-rate-back">← Retour</button>
+                  <button type="button" onClick={handleUgcSkip} className="bf-rate-back">Je ne me souviens plus</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* TOAST NOTIFICATION */}
       {toast && (
         <div className="cinema-toast fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-2xl border border-[#E8DFD3] bg-[#2B2620] px-4 py-3 text-xs font-bold text-white shadow-2xl sm:text-sm">
@@ -3396,6 +3600,25 @@ export default function App() {
       <main className={`cinema-main mx-auto px-4 py-6 ${isCinemaHome ? 'max-w-screen-2xl' : 'max-w-6xl'}`}>
         {activeTab === 'home' && (
           <div className="cinema-home -mx-4 -mt-6 space-y-9 pb-10 sm:-mx-6">
+            {ugcPending.length > 0 && tmdbApiKey && (
+              <section className="cinema-row px-4 sm:px-8 lg:px-12">
+                <button
+                  type="button"
+                  onClick={openUgc}
+                  className="flex w-full items-center gap-4 rounded-2xl border border-white/10 bg-[#1b1b1b] px-5 py-4 text-left transition hover:border-[#E50914]"
+                >
+                  <span className="text-3xl" aria-hidden="true">🎟️</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-base font-extrabold text-white">Notez vos séances UGC</span>
+                    <span className="block text-sm text-[#a3a3a3]">
+                      {ugcPending.length} film{ugcPending.length > 1 ? 's' : ''} vu{ugcPending.length > 1 ? 's' : ''} au cinéma, une note chacun, et le moteur apprend.
+                    </span>
+                  </span>
+                  <ArrowRight className="h-5 w-5 shrink-0 text-[#a3a3a3]" />
+                </button>
+              </section>
+            )}
+
             {tonightFollowUp && (
               <section className="mx-3 mt-4 rounded-xl border border-white/10 bg-[#1c1c1c] p-4 sm:mx-5 sm:p-5">
                 <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
