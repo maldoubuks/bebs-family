@@ -765,6 +765,8 @@ function mergeWithInitialCatalog(items) {
   ];
 }
 
+const SUPERHERO_TITLE = /marvel|avengers|spider-?man|iron man|captain america|captain marvel|thor|x-men|hulk|ant-man|doctor strange|black panther|gardiens de la galaxie|guardians|deadpool|wolverine|batman|superman|justice league|wonder woman|aquaman|shazam|venom|eternals|black widow|shang-chi|les 4 fantastiques|fantastic four|thunderbolts/i;
+
 function mergeCatalogReviewState(existingItem, incomingItem) {
   return {
     ...incomingItem,
@@ -2766,22 +2768,34 @@ export default function App() {
       return !momoAnswered;
     });
     const fame = (item) => Number(item.tmdbVoteCount ?? item.vote_count ?? 0);
-    const tags = (item) => (item.genres || []).slice(0, 2);
+    // Genres + réalisateur + têtes d'affiche : deux Marvel partagent leurs
+    // acteurs, ils ne se suivent donc plus.
+    const tags = (item) => [
+      ...(item.genres || []).slice(0, 2),
+      item.realisateur,
+      ...(item.casting || []).slice(0, 3),
+      SUPERHERO_TITLE.test(item.titre || '') ? 'super-héros' : null,
+      fame(item) >= 8000 && (item.genres || []).some((g) => /Action|Aventure|Science-Fiction|Fantastique/.test(g)) ? 'blockbuster' : null
+    ].filter(Boolean);
     const byId = new Map(pending.map((item) => [item.id, item]));
     // L'ordre est figé pour la session : répondre à une carte ne rebat pas le
     // paquet, les nouveaux titres s'ajoutent à la suite.
     const kept = swipeOrderRef.current.filter((id) => byId.has(id));
     const keptSet = new Set(kept);
     const fresh = pending.filter((item) => !keptSet.has(item.id)).sort((x, y) => fame(y) - fame(x));
-    const recent = kept.slice(-2).map((id) => tags(byId.get(id))).flat();
+    const recent = kept.slice(-3).map((id) => tags(byId.get(id))).flat();
     while (fresh.length) {
-      // Le plus connu qui ne partage pas un genre avec les deux cartes précédentes.
-      let index = fresh.findIndex((item) => !tags(item).some((tag) => recent.includes(tag)));
-      if (index < 0 || index > 25) index = 0;
+      // Le plus connu qui ne partage rien avec les trois cartes précédentes ;
+      // à défaut, celui qui partage le moins.
+      const overlap = (item) => tags(item).filter((tag) => recent.includes(tag)).length;
+      let index = fresh.findIndex((item) => overlap(item) === 0);
+      if (index < 0) {
+        index = fresh.reduce((bestIndex, item, i) => (overlap(item) < overlap(fresh[bestIndex]) ? i : bestIndex), 0);
+      }
       const [next] = fresh.splice(index, 1);
       kept.push(next.id);
       recent.push(...tags(next));
-      recent.splice(0, Math.max(0, recent.length - 4));
+      recent.splice(0, Math.max(0, recent.length - 18));
     }
     swipeOrderRef.current = kept;
     return kept.map((id) => byId.get(id));
