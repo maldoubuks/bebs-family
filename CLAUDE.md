@@ -20,6 +20,8 @@ Netflix-style app for Malo & Momo to pick, rate and track films and series. Reac
 - Unseen titles can carry `envieMalo` / `envieMomo`: `'oui'` (want to see: lighter positive signal, boosted, "Vous aviez envie de les voir" rail) or `'non'` (not for us: lighter negative signal, hidden everywhere, restorable from the profile). See `tasteWeight`, `isWanted`, `isNotForUs` in `src/scores.jsx`.
 - Taste corrections from the « Ce qu'on sait de vous » profile page are stored in the shared prefs doc as `tasteOverridesJson` (`{genres: {key: 'like'|'dislike'}, people: {...}}`), applied in `buildTasteProfile(catalog, overrides)`. Genre keys go through `genreKey` (English TMDB genres mapped to French).
 - The recommendation engine (`src/tonight.js`, `computeDynamicEngine`) reads `personWeight` from `src/scores.jsx`. Any new review field must flow through the save path, backups (export/import), and the engine.
+- Guest spaces (`src/GuestApp.jsx`, `src/space.js`): a secret link `?espace=<token>` opens a separate app that reads the owner catalogue read-only. Guest data lives only under `artifacts/{appId}/spaces/{token}` (`reviews/{itemId}`: `statut`, `scoreA`, `scoreB`, `seenA`, `seenB`; `items/{id}`: titles they added, `suggestion: pending|accepted|dismissed`). The owner manages spaces and suggestions from the Profile page (`src/OwnerSpaces.jsx`, list in `artifacts/{appId}/ownerSpaces`). `?proprio` forgets a guest token on a device.
+- Security: `firestore.rules` (pasted by hand in the Firebase console). Owner writes need the device registered with the family code (`artifacts/{appId}/owners/{uid}`). Never write to `public/data` from guest code.
 
 ## Workflow
 

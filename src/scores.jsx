@@ -95,14 +95,14 @@ export function ScoreBadge({ item, who, prefix }) {
 
 // Note en un clic : 11 boutons de 0 à 10. Sur mobile, deux rangées
 // (0–5 et 6–10) pour garder des cibles assez grandes pour le pouce.
-export function ScoreButtons({ value, onPick, label, extra }) {
+export function ScoreButtons({ value, onPick, label, extra, status }) {
   return (
     <div className="bf-score">
       {label && (
         <div className="bf-score__head">
           <span className="bf-score__who">{label}</span>
           <span className="bf-score__label">
-            {value === null || value === undefined ? 'Pas encore noté' : `${formatScore(value)}/10 • ${scoreLabel(value)}`}
+            {status || (value === null || value === undefined ? 'Pas encore noté' : `${formatScore(value)}/10 • ${scoreLabel(value)}`)}
           </span>
         </div>
       )}

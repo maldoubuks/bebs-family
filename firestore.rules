@@ -1,0 +1,53 @@
+rules_version = '2';
+
+// Bebs Family : règles de sécurité Firestore.
+// À coller dans la console Firebase : Firestore Database → Règles → Publier.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Appareil de Malo & Momo : enregistré avec le code famille.
+    function isOwner(appId) {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/artifacts/$(appId)/owners/$(request.auth.uid));
+    }
+
+    // Votre catalogue, vos notes, vos réglages : tout le monde connecté peut
+    // les lire (les espaces invités affichent vos fiches), seuls vos
+    // appareils peuvent les modifier.
+    match /artifacts/{appId}/public/data/{collectionName}/{docId} {
+      allow read: if request.auth != null;
+      allow write: if isOwner(appId);
+    }
+
+    // Code famille : créé une seule fois, jamais lisible ni modifiable.
+    match /artifacts/{appId}/private/ownerCode {
+      allow create: if request.auth != null
+        && !exists(/databases/$(database)/documents/artifacts/$(appId)/private/ownerCode)
+        && request.resource.data.code is string
+        && request.resource.data.code.size() >= 4;
+    }
+
+    // Un appareil devient « propriétaire » s'il donne le bon code.
+    match /artifacts/{appId}/owners/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow create: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.code
+          == get(/databases/$(database)/documents/artifacts/$(appId)/private/ownerCode).data.code;
+    }
+
+    // Liste de vos espaces invités : vous seuls.
+    match /artifacts/{appId}/ownerSpaces/{token} {
+      allow read, write: if isOwner(appId);
+    }
+
+    // Espace invité : ouvert à qui connaît le lien secret (jeton de 18
+    // caractères, impossible à deviner). On ne peut pas lister les espaces.
+    match /artifacts/{appId}/spaces/{token} {
+      allow get, update: if request.auth != null;
+      allow create: if isOwner(appId);
+      match /{sub}/{docId} {
+        allow read, write: if request.auth != null && sub in ['reviews', 'items'];
+      }
+    }
+  }
+}

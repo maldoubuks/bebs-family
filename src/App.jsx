@@ -1,13 +1,10 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { initializeApp } from 'firebase/app';
 import {
-  getAuth,
   signInAnonymously,
   signInWithCustomToken,
   onAuthStateChanged
 } from 'firebase/auth';
 import {
-  getFirestore,
   collection,
   doc,
   setDoc,
@@ -135,19 +132,8 @@ async function fetchAllocineRating(title, year, mediaType) {
   return pending;
 }
 
-const firebaseConfig = {
-  apiKey: "AIzaSyCmJe0jOBaAUD0xoJFilXcDGVCW9mi81WA",
-  authDomain: "bebs-cine-family.firebaseapp.com",
-  projectId: "bebs-cine-family",
-  storageBucket: "bebs-cine-family.firebasestorage.app",
-  messagingSenderId: "140246230727",
-  appId: "1:140246230727:web:4cdd519785f2e672c5c0e2"
-};
-
-const app = initializeApp(firebaseConfig);
-const auth = getAuth(app);
-const db = getFirestore(app);
-const appId = typeof __app_id !== 'undefined' ? __app_id : 'bebs-family-v1';
+import { auth, db, appId } from './firebase.js';
+import { OwnerSpaces, useOwnerDevice } from './OwnerSpaces.jsx';
 
 // ============================================================================
 // 2. CONSTANTES, BARÈME & RÉFÉRENTIELS STYLE CINÉFAMILLE
@@ -827,6 +813,161 @@ function saveCatalogBackup(items) {
 // ============================================================================
 // 4. MOTEUR D'ANALYSE ADN EN TEMPS RÉEL (CALIBRÉ MALO & MOMO)
 // ============================================================================
+export async function fetchTmdbItem(key, tmdbId, mediaType, { skipQuality = false } = {}) {
+    if (!key) return null;
+    try {
+      const url = `https://api.themoviedb.org/3/${mediaType}/${tmdbId}?api_key=${encodeURIComponent(
+        key
+      )}&language=fr-FR&append_to_response=credits,videos,watch/providers`;
+      const res = await fetch(url);
+      if (!res.ok) return null;
+      const d = await res.json();
+
+      const titre = mediaType === 'movie' ? d.title : d.name;
+      const dateStr = mediaType === 'movie' ? d.release_date : d.first_air_date;
+      const annee = dateStr ? parseInt(dateStr.slice(0, 4), 10) : null;
+      const tmdbVote = d.vote_average ? Number(d.vote_average.toFixed(1)) : 0;
+      const tmdbVoteCount = Number(d.vote_count) || 0;
+      const frenchSeries = mediaType === 'tv' && String(d.original_language || '').startsWith('fr');
+      const minimumVotes = frenchSeries ? (tmdbVote >= 7.5 ? 8 : 12) : mediaType === 'tv' ? 40 : 80;
+      if (
+        !skipQuality && (
+        !Number.isInteger(annee) ||
+        annee < MINIMUM_RELEASE_YEAR ||
+        tmdbVote < (frenchSeries ? 7 : MINIMUM_TMDB_RATING) ||
+        tmdbVoteCount < minimumVotes
+      )) return null;
+
+      let duree = '1h45';
+      let dureeMin = 105;
+      if (mediaType === 'movie' && d.runtime) {
+        dureeMin = d.runtime;
+        const h = Math.floor(d.runtime / 60);
+        const m = d.runtime % 60;
+        duree = `${h}h${m < 10 ? '0' : ''}${m}`;
+      } else if (mediaType === 'tv') {
+        const seasons = d.number_of_seasons || 1;
+        duree = `${seasons} saison${seasons > 1 ? 's' : ''}`;
+        dureeMin = 45;
+      }
+
+      const genres = (d.genres || []).map((g) => g.name).slice(0, 3);
+      if (d.original_language === 'fr') {
+        const isComedy = (d.genres || []).some((g) => g.id === 35);
+        const tag = isComedy ? 'Comédie française' : 'Cinéma français';
+        if (!genres.includes(tag)) genres.push(tag);
+      }
+
+      const directorObj = (d.credits?.crew || []).find((c) => c.job === 'Director');
+      const realisateur =
+        directorObj?.name || (d.created_by && d.created_by[0]?.name) || 'Réalisation internationale';
+
+      const casting = (d.credits?.cast || []).slice(0, 5).map((c) => c.name);
+
+      const videos = d.videos?.results || [];
+      const trailer =
+        videos.find((v) => v.site === 'YouTube' && v.type === 'Trailer') ||
+        videos.find((v) => v.site === 'YouTube');
+      const trailerYoutubeKey = trailer ? trailer.key : null;
+
+      let providersByRegion = d['watch/providers']?.results;
+      if (!providersByRegion?.FR) {
+        const providersResponse = await fetch(
+          `https://api.themoviedb.org/3/${mediaType}/${tmdbId}/watch/providers?api_key=${encodeURIComponent(key)}`
+        );
+        if (providersResponse.ok) {
+          const providersData = await providersResponse.json();
+          providersByRegion = providersData.results;
+        } else {
+          console.error(`TMDB provider lookup failed (${providersResponse.status}) for ${mediaType}/${tmdbId}`);
+        }
+      }
+      const franceAvailability = providersByRegion?.FR;
+      const toProviders = (providers = []) =>
+        providers.map((provider) => ({
+          id: provider.provider_id,
+          name: provider.provider_name,
+          logo: provider.logo_path || null
+        }));
+      const availability = {
+        verified: Boolean(franceAvailability),
+        checkedAt: franceAvailability ? new Date().toISOString() : null,
+        included: toProviders(franceAvailability?.flatrate),
+        free: toProviders(franceAvailability?.free),
+        ads: toProviders(franceAvailability?.ads),
+        rent: toProviders(franceAvailability?.rent),
+        buy: toProviders(franceAvailability?.buy),
+        link: franceAvailability?.link || null
+      };
+      const allProviders = [
+        ...availability.included,
+        ...availability.free,
+        ...availability.ads,
+        ...availability.rent,
+        ...availability.buy
+      ];
+      const mappedPlatforms = [...new Set(allProviders.map((provider) => normalizePlatformName(provider.name)))];
+
+      const gJoined = genres.join(' ').toLowerCase();
+      let ambiance = 'Comédie rythmée';
+      let da = { rythme: 4, emotion: 3, humour: 3, doudou: 3 };
+      const warnings = [];
+
+      if (gJoined.includes('comédie') && gJoined.includes('drame')) {
+        ambiance = 'Émotion & Famille';
+        da = { rythme: 4, emotion: 5, humour: 4, doudou: 4 };
+      } else if (gJoined.includes('comédie')) {
+        ambiance = 'Soleil & Bande de potes';
+        da = { rythme: 4, emotion: 3, humour: 5, doudou: 4 };
+      } else if (gJoined.includes('thriller') || gJoined.includes('crime') || gJoined.includes('horreur')) {
+        ambiance = 'Suspense & Évasion';
+        da = { rythme: 5, emotion: 2, humour: 1, doudou: 1 };
+        if (gJoined.includes('horreur')) warnings.push('violent');
+      } else if (gJoined.includes('science-fiction') || gJoined.includes('aventure')) {
+        ambiance = 'Suspense & Évasion';
+        da = { rythme: 4, emotion: 4, humour: 2, doudou: 2 };
+      } else if (gJoined.includes('drame') || gJoined.includes('romance')) {
+        ambiance = 'Émotion & Famille';
+        da = { rythme: 3, emotion: 5, humour: 2, doudou: 4 };
+      } else if (gJoined.includes('animation') || gJoined.includes('familial')) {
+        ambiance = 'Doudou facile à suivre';
+        da = { rythme: 4, emotion: 4, humour: 4, doudou: 5 };
+      }
+
+      const allocine = await fetchAllocineRating(titre, annee, mediaType);
+
+      return {
+        tmdbId: d.id,
+        tmdbMediaType: mediaType,
+        titre,
+        type: mediaType === 'movie' ? 'Film' : 'Série',
+        annee,
+        duree,
+        dureeMin,
+        realisateur,
+        casting,
+        genres: genres.length > 0 ? genres : ['Cinéma'],
+        plateformes: mappedPlatforms,
+        disponibilite: availability,
+        ambiance,
+        warnings,
+        synopsis: d.overview || 'Synopsis français disponible sur TMDB.',
+        posterUrl: d.poster_path ? `https://image.tmdb.org/t/p/w500${d.poster_path}` : null,
+        backdropUrl: d.backdrop_path ? `https://image.tmdb.org/t/p/w1280${d.backdrop_path}` : null,
+        tmdbVote,
+        tmdbVoteCount,
+        originalLanguage: d.original_language || null,
+        tmdbSeasons: (d.seasons || []).filter((season) => season.season_number > 0),
+        ...(allocine || {}),
+        trailerYoutubeKey,
+        da
+      };
+    } catch (err) {
+      console.error('TMDB detail error:', err);
+      return null;
+    }
+  }
+
 function computeDynamicEngine(catalog) {
   // Vus et notés, mais aussi les envies sur les titres pas vus (plus léger).
   const watched = catalog.filter((item) => tasteWeight(item, 'malo') !== null || tasteWeight(item, 'momo') !== null);
@@ -1449,6 +1590,8 @@ export default function App() {
 
   // Toast
   const [toast, setToast] = useState(null);
+  const [isOwnerDevice, setIsOwnerDevice] = useOwnerDevice(user, offlineMode);
+
   const notify = (msg) => {
     setToast(msg);
     setTimeout(() => setToast(null), 3800);
@@ -1736,161 +1879,8 @@ export default function App() {
   // --------------------------------------------------------------------------
   // D. INTÉGRATION OFFICIELLE API TMDB + HYDRATATION AUTO DES AFFICHES HD
   // --------------------------------------------------------------------------
-  const fetchFullTmdbItem = async (tmdbId, mediaType, apiKeyToUse, { skipQuality = false } = {}) => {
-    const key = apiKeyToUse || tmdbApiKey;
-    if (!key) return null;
-    try {
-      const url = `https://api.themoviedb.org/3/${mediaType}/${tmdbId}?api_key=${encodeURIComponent(
-        key
-      )}&language=fr-FR&append_to_response=credits,videos,watch/providers`;
-      const res = await fetch(url);
-      if (!res.ok) return null;
-      const d = await res.json();
-
-      const titre = mediaType === 'movie' ? d.title : d.name;
-      const dateStr = mediaType === 'movie' ? d.release_date : d.first_air_date;
-      const annee = dateStr ? parseInt(dateStr.slice(0, 4), 10) : null;
-      const tmdbVote = d.vote_average ? Number(d.vote_average.toFixed(1)) : 0;
-      const tmdbVoteCount = Number(d.vote_count) || 0;
-      const frenchSeries = mediaType === 'tv' && String(d.original_language || '').startsWith('fr');
-      const minimumVotes = frenchSeries ? (tmdbVote >= 7.5 ? 8 : 12) : mediaType === 'tv' ? 40 : 80;
-      if (
-        !skipQuality && (
-        !Number.isInteger(annee) ||
-        annee < MINIMUM_RELEASE_YEAR ||
-        tmdbVote < (frenchSeries ? 7 : MINIMUM_TMDB_RATING) ||
-        tmdbVoteCount < minimumVotes
-      )) return null;
-
-      let duree = '1h45';
-      let dureeMin = 105;
-      if (mediaType === 'movie' && d.runtime) {
-        dureeMin = d.runtime;
-        const h = Math.floor(d.runtime / 60);
-        const m = d.runtime % 60;
-        duree = `${h}h${m < 10 ? '0' : ''}${m}`;
-      } else if (mediaType === 'tv') {
-        const seasons = d.number_of_seasons || 1;
-        duree = `${seasons} saison${seasons > 1 ? 's' : ''}`;
-        dureeMin = 45;
-      }
-
-      const genres = (d.genres || []).map((g) => g.name).slice(0, 3);
-      if (d.original_language === 'fr') {
-        const isComedy = (d.genres || []).some((g) => g.id === 35);
-        const tag = isComedy ? 'Comédie française' : 'Cinéma français';
-        if (!genres.includes(tag)) genres.push(tag);
-      }
-
-      const directorObj = (d.credits?.crew || []).find((c) => c.job === 'Director');
-      const realisateur =
-        directorObj?.name || (d.created_by && d.created_by[0]?.name) || 'Réalisation internationale';
-
-      const casting = (d.credits?.cast || []).slice(0, 5).map((c) => c.name);
-
-      const videos = d.videos?.results || [];
-      const trailer =
-        videos.find((v) => v.site === 'YouTube' && v.type === 'Trailer') ||
-        videos.find((v) => v.site === 'YouTube');
-      const trailerYoutubeKey = trailer ? trailer.key : null;
-
-      let providersByRegion = d['watch/providers']?.results;
-      if (!providersByRegion?.FR) {
-        const providersResponse = await fetch(
-          `https://api.themoviedb.org/3/${mediaType}/${tmdbId}/watch/providers?api_key=${encodeURIComponent(key)}`
-        );
-        if (providersResponse.ok) {
-          const providersData = await providersResponse.json();
-          providersByRegion = providersData.results;
-        } else {
-          console.error(`TMDB provider lookup failed (${providersResponse.status}) for ${mediaType}/${tmdbId}`);
-        }
-      }
-      const franceAvailability = providersByRegion?.FR;
-      const toProviders = (providers = []) =>
-        providers.map((provider) => ({
-          id: provider.provider_id,
-          name: provider.provider_name,
-          logo: provider.logo_path || null
-        }));
-      const availability = {
-        verified: Boolean(franceAvailability),
-        checkedAt: franceAvailability ? new Date().toISOString() : null,
-        included: toProviders(franceAvailability?.flatrate),
-        free: toProviders(franceAvailability?.free),
-        ads: toProviders(franceAvailability?.ads),
-        rent: toProviders(franceAvailability?.rent),
-        buy: toProviders(franceAvailability?.buy),
-        link: franceAvailability?.link || null
-      };
-      const allProviders = [
-        ...availability.included,
-        ...availability.free,
-        ...availability.ads,
-        ...availability.rent,
-        ...availability.buy
-      ];
-      const mappedPlatforms = [...new Set(allProviders.map((provider) => normalizePlatformName(provider.name)))];
-
-      const gJoined = genres.join(' ').toLowerCase();
-      let ambiance = 'Comédie rythmée';
-      let da = { rythme: 4, emotion: 3, humour: 3, doudou: 3 };
-      const warnings = [];
-
-      if (gJoined.includes('comédie') && gJoined.includes('drame')) {
-        ambiance = 'Émotion & Famille';
-        da = { rythme: 4, emotion: 5, humour: 4, doudou: 4 };
-      } else if (gJoined.includes('comédie')) {
-        ambiance = 'Soleil & Bande de potes';
-        da = { rythme: 4, emotion: 3, humour: 5, doudou: 4 };
-      } else if (gJoined.includes('thriller') || gJoined.includes('crime') || gJoined.includes('horreur')) {
-        ambiance = 'Suspense & Évasion';
-        da = { rythme: 5, emotion: 2, humour: 1, doudou: 1 };
-        if (gJoined.includes('horreur')) warnings.push('violent');
-      } else if (gJoined.includes('science-fiction') || gJoined.includes('aventure')) {
-        ambiance = 'Suspense & Évasion';
-        da = { rythme: 4, emotion: 4, humour: 2, doudou: 2 };
-      } else if (gJoined.includes('drame') || gJoined.includes('romance')) {
-        ambiance = 'Émotion & Famille';
-        da = { rythme: 3, emotion: 5, humour: 2, doudou: 4 };
-      } else if (gJoined.includes('animation') || gJoined.includes('familial')) {
-        ambiance = 'Doudou facile à suivre';
-        da = { rythme: 4, emotion: 4, humour: 4, doudou: 5 };
-      }
-
-      const allocine = await fetchAllocineRating(titre, annee, mediaType);
-
-      return {
-        tmdbId: d.id,
-        tmdbMediaType: mediaType,
-        titre,
-        type: mediaType === 'movie' ? 'Film' : 'Série',
-        annee,
-        duree,
-        dureeMin,
-        realisateur,
-        casting,
-        genres: genres.length > 0 ? genres : ['Cinéma'],
-        plateformes: mappedPlatforms,
-        disponibilite: availability,
-        ambiance,
-        warnings,
-        synopsis: d.overview || 'Synopsis français disponible sur TMDB.',
-        posterUrl: d.poster_path ? `https://image.tmdb.org/t/p/w500${d.poster_path}` : null,
-        backdropUrl: d.backdrop_path ? `https://image.tmdb.org/t/p/w1280${d.backdrop_path}` : null,
-        tmdbVote,
-        tmdbVoteCount,
-        originalLanguage: d.original_language || null,
-        tmdbSeasons: (d.seasons || []).filter((season) => season.season_number > 0),
-        ...(allocine || {}),
-        trailerYoutubeKey,
-        da
-      };
-    } catch (err) {
-      console.error('TMDB detail error:', err);
-      return null;
-    }
-  };
+  const fetchFullTmdbItem = (tmdbId, mediaType, apiKeyToUse, options) =>
+    fetchTmdbItem(apiKeyToUse || tmdbApiKey, tmdbId, mediaType, options);
 
   // Hydratation automatique silencieuse des affiches HD dès l'ouverture
   useEffect(() => {
@@ -3382,6 +3372,16 @@ export default function App() {
         isCinemaHome ? 'cinema-home-view bg-[#0b0b0b] text-white' : 'cinema-interior-view bg-[#0b0b0b] text-white'
       }`}
     >
+      {isOwnerDevice === false && activeTab !== 'dna_deploy' && (
+        <button
+          type="button"
+          onClick={() => setActiveTab('dna_deploy')}
+          className="bf-owner-banner"
+        >
+          🔒 Protégez vos notes : choisissez votre code famille
+        </button>
+      )}
+
       {/* TOAST NOTIFICATION */}
       {toast && (
         <div className="cinema-toast fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-2xl border border-[#E8DFD3] bg-[#2B2620] px-4 py-3 text-xs font-bold text-white shadow-2xl sm:text-sm">
@@ -5161,6 +5161,15 @@ export default function App() {
               </div>
             </section>
 
+            <OwnerSpaces
+              user={user}
+              offline={offlineMode}
+              catalog={catalog}
+              notify={notify}
+              isOwner={isOwnerDevice}
+              setIsOwner={setIsOwnerDevice}
+            />
+
             <details className="rounded-2xl border border-[#E8DFD3] bg-white p-4">
               <summary className="cursor-pointer text-sm font-extrabold text-[#5C544B]">
                 Sauvegarde et options avancées
@@ -5712,3 +5721,4 @@ export default function App() {
     </div>
   );
 }
+export { DEFAULT_TMDB_API_KEY, STREAMING_PLATFORMS, getPlatformLabel, isEligibleCatalogItem, getAvailabilityProviders, ProviderMark, WatchOfferList, getWatchUrl, hasNoCostOffer, normalizePlatformName, DEFAULT_MY_PLATFORMS };

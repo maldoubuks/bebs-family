@@ -1541,3 +1541,32 @@ textarea {
 }
 .bf-rate-back:hover { background: #242424; color: #ffffff; }
 @media (min-width: 640px) { .bf-rate-area { height: calc(2 * 2.75rem + 0.5rem); } }
+
+/* Espaces invités + code famille (page Profil) */
+.bf-owner-banner { position: relative; z-index: 45; display: block; width: 100%; min-height: 44px; padding: 0.6rem 1rem; background: #E50914; color: #fff; font-weight: 800; font-size: 0.9rem; border: 0; cursor: pointer; }
+.bf-owner-card { display: grid; gap: 0.9rem; border-radius: 16px; border: 1px solid #2e2e2e; background: #181818; color: #fff; padding: 1.25rem; }
+.bf-owner-card h2 { font-size: 1.2rem; font-weight: 900; margin: 0; }
+.bf-owner-card > p, .bf-owner-card form > p { margin: 0; font-size: 0.9rem; color: #a3a3a3; line-height: 1.45; }
+.bf-owner-card--alert { border-color: #E50914; background: #221012; }
+.bf-owner-row { display: flex; gap: 0.5rem; }
+.bf-owner-row input { flex: 1; min-width: 0; min-height: 44px; padding: 0 0.9rem; border-radius: 10px; border: 1px solid #3a3a3a; background: #0f0f0f; color: #fff; font-size: 1rem; }
+.bf-owner-row button, .bf-owner-space__head button, .bf-owner-suggestion button, .bf-owner-add { min-height: 44px; padding: 0 1rem; border-radius: 10px; border: 0; background: #ffffff; color: #000; font-weight: 800; cursor: pointer; white-space: nowrap; }
+.bf-owner-error { color: #ff6b6b !important; font-weight: 700; }
+.bf-owner-space { display: grid; gap: 0.75rem; padding: 0.9rem; border-radius: 12px; background: #222; }
+.bf-owner-space__head { display: flex; align-items: center; gap: 0.8rem; }
+.bf-owner-space__head img, .bf-owner-space__letter { width: 48px; height: 48px; border-radius: 50%; object-fit: cover; object-position: 50% 22%; flex: none; }
+.bf-owner-space__letter { display: grid; place-items: center; background: #E50914; font-weight: 900; }
+.bf-owner-space__head div { display: grid; flex: 1; min-width: 0; }
+.bf-owner-space__head small, .bf-owner-suggestion small { color: #a3a3a3; font-size: 0.8rem; }
+.bf-owner-suggestions > p { margin: 0 0 0.4rem; font-size: 0.8rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; color: #E50914; }
+.bf-owner-suggestion { display: flex; align-items: center; gap: 0.6rem; padding: 0.4rem 0; }
+.bf-owner-suggestion img { width: 36px; height: 54px; object-fit: cover; border-radius: 4px; }
+.bf-owner-suggestion span { flex: 1; display: grid; font-weight: 700; min-width: 0; }
+.bf-owner-suggestion button.is-ghost, .bf-owner-cancel { background: transparent; color: #a3a3a3; border: 1px solid #3a3a3a; }
+.bf-owner-cancel { min-height: 44px; border-radius: 10px; cursor: pointer; }
+.bf-owner-add { justify-self: start; background: #E50914; color: #fff; }
+.bf-owner-create { display: grid; gap: 0.75rem; }
+.bf-owner-photo { position: relative; width: 84px; height: 84px; border-radius: 50%; overflow: hidden; background: #2a2a2a; display: grid; place-items: center; cursor: pointer; color: #a3a3a3; font-weight: 700; font-size: 0.8rem; }
+.bf-owner-photo img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 22%; }
+.bf-owner-photo input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+@media (max-width: 520px) { .bf-owner-space__head { flex-wrap: wrap; } .bf-owner-space__head button { width: 100%; } }
