@@ -84,10 +84,26 @@ const genreText = (item) => (item.genres || []).join(' ').toLowerCase();
 // ou animation comique. Sinon (envies) : on accepte aussi la comédie
 // dramatique, sauf si le résumé annonce un sujet lourd.
 const HEAVY_THEMES = /viol|abus|incest|pédophil|agress|suicid|génocid|déport|holocauste|shoah|massacre|torture|cancer|meurtr|douleur|traumat|deuil|déni|orphelin|mort de sa|mort de son/i;
+// Les genres ne distinguent pas une comédie triste (Des jours meilleurs :
+// alcoolisme, accident) d'une comédie qui fait du bien (Le Grand Bain) : tous
+// sont Comédie + Drame dans TMDB. Ses mots-clés, eux, le disent. Un mot-clé
+// feel-good l'emporte sur un thème lourd (Intouchables : feelgood + tétraplégie).
+const HEAVY_KEYWORDS = /\b(death|dying|grief|mourning|bereavement|funeral|terminal illness|cancer|alcoholism|alcoholic|alcohol problems?|addiction|drug addiction|overdose|suicide|depression|car accident)\b/;
+const FEELGOOD_KEYWORDS = /feel-?\s?good|cheerful|comforting|uplifting|heartwarming|inspiring story|lighthearted/;
+const keywordText = (item) => (Array.isArray(item?.keywords) ? item.keywords.join(' | ').toLowerCase() : '');
+export const isFeelGood = (item) => FEELGOOD_KEYWORDS.test(keywordText(item));
+export const isHeavyByKeywords = (item) => {
+  // Un film familial n'est pas « triste » pour un mot-clé (L'Âge de glace : dying and death).
+  if (/familial|kids/.test(genreText(item))) return false;
+  const text = keywordText(item);
+  return Boolean(text) && HEAVY_KEYWORDS.test(text) && !FEELGOOD_KEYWORDS.test(text);
+};
+
 export const isComedy = (item, { strict = false } = {}) => {
   const genres = (item.genres || []).map(lower);
   const comic = genres.some((g) => g === 'comédie' || g === 'comédie dramatique');
   if (!comic) return false;
+  if (isHeavyByKeywords(item)) return false;
   const heavy = HEAVY_THEMES.test(String(item.synopsis || ''));
   if (genres[0] === 'comédie') return true;
   if (genres[0] === 'animation') return !heavy;

@@ -64,7 +64,9 @@ import {
   saveTonightPick,
   readTonightPick,
   clearTonightPick,
-  REFERENCE_FILMS
+  REFERENCE_FILMS,
+  isFeelGood,
+  isHeavyByKeywords
 } from './tonight';
 import { ScoreButtons, ScoreBadge, personScore, personWeight, scoreFields, scoreLabel, formatScore, tasteWeight, interestOf, isNotForUs, isWanted } from './scores.jsx';
 
@@ -297,13 +299,18 @@ function isEligibleCatalogItem(item) {
 // Les titres importés de TMDB n'ont pas d'étiquettes : on les déduit des genres,
 // de façon prudente, pour que « Exclure ce qui nous saoule » serve vraiment.
 function getContentWarnings(item) {
-  if (item.warnings?.length) return item.warnings;
+  // Thème lourd dans les mots-clés TMDB (alcoolisme, deuil…) sans mot-clé
+  // feel-good : « triste », même pour une comédie.
+  const heavy = isHeavyByKeywords(item);
+  if (item.warnings?.length) {
+    return heavy && !item.warnings.includes('triste') ? [...item.warnings, 'triste'] : item.warnings;
+  }
   const genres = (item.genres || []).map((genre) => genre.toLowerCase());
   const has = (...names) => names.some((name) => genres.includes(name));
   const light = has('comédie', 'comédie française', 'comédie dramatique', 'animation', 'familial', 'kids');
   const warnings = [];
   if (has('horreur', 'guerre', 'war & politics') || (has('crime') && has('thriller'))) warnings.push('violent');
-  if (has('drame', 'guerre') && !light) warnings.push('triste');
+  if ((has('drame', 'guerre') && !light) || heavy) warnings.push('triste');
   if (has('mystère') && has('science-fiction', 'science-fiction & fantastique')) warnings.push('complexe');
   return warnings;
 }
@@ -772,7 +779,10 @@ const INITIAL_CATALOG = [
 function fixFrenchGenre(item) {
   const genres = item?.genres;
   if (!Array.isArray(genres) || !genres.includes('Comédie française')) return item;
-  if (genres.some((genre) => genre !== 'Comédie française' && /comédie/i.test(genre))) return item;
+  // Comédie + Drame sans mot-clé feel-good (Des jours meilleurs) : pas une
+  // « Comédie française qui fait du bien ».
+  const sadComedy = Array.isArray(item.keywords) && genres.includes('Drame') && !isFeelGood(item);
+  if (!sadComedy && genres.some((genre) => genre !== 'Comédie française' && /comédie/i.test(genre))) return item;
   return { ...item, genres: genres.map((genre) => (genre === 'Comédie française' ? 'Cinéma français' : genre)) };
 }
 
@@ -818,7 +828,7 @@ export async function fetchTmdbItem(key, tmdbId, mediaType, { skipQuality = fals
     try {
       const url = `https://api.themoviedb.org/3/${mediaType}/${tmdbId}?api_key=${encodeURIComponent(
         key
-      )}&language=fr-FR&append_to_response=credits,videos,watch/providers`;
+      )}&language=fr-FR&append_to_response=credits,videos,watch/providers,keywords`;
       const res = await fetch(url);
       if (!res.ok) return null;
       const d = await res.json();
@@ -852,9 +862,15 @@ export async function fetchTmdbItem(key, tmdbId, mediaType, { skipQuality = fals
       }
 
       const genres = (d.genres || []).map((g) => g.name).slice(0, 3);
+      // Mots-clés TMDB (films : keywords.keywords, séries : keywords.results).
+      const keywords = (d.keywords?.keywords || d.keywords?.results || []).map((k) => k.name);
       if (d.original_language === 'fr') {
-        const isComedy = (d.genres || []).some((g) => g.id === 35);
-        const tag = isComedy ? 'Comédie française' : 'Cinéma français';
+        // Comédie + Drame : « Comédie française » seulement si TMDB la dit
+        // feel-good (Le Grand Bain oui, Des jours meilleurs non).
+        const comedy = (d.genres || []).some((g) => g.id === 35);
+        const drama = (d.genres || []).some((g) => g.id === 18);
+        const feelGoodComedy = comedy && (!drama || isFeelGood({ keywords }));
+        const tag = feelGoodComedy ? 'Comédie française' : 'Cinéma français';
         if (!genres.includes(tag)) genres.push(tag);
       }
 
@@ -957,6 +973,7 @@ export async function fetchTmdbItem(key, tmdbId, mediaType, { skipQuality = fals
         tmdbVote,
         tmdbVoteCount,
         originalLanguage: d.original_language || null,
+        keywords,
         tmdbSeasons: (d.seasons || []).filter((season) => season.season_number > 0),
         ...(allocine || {}),
         trailerYoutubeKey,
@@ -1848,6 +1865,46 @@ export default function App() {
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, offlineMode, catalog.length]);
+
+  // Rattrapage des mots-clés TMDB pour les titres ajoutés avant qu'on les
+  // enregistre : ils disent si une comédie est triste (alcoolisme, deuil…).
+  // Une requête toutes les 300 ms (TMDB tolère ~40 par 10 s), puis on
+  // enregistre le titre (partagé). Une seule passe par visite.
+  const keywordsBackfillRef = useRef(false);
+  useEffect(() => {
+    if (loading || !tmdbApiKey || !catalog.length || keywordsBackfillRef.current) return undefined;
+    if (user && !offlineMode && isOwnerDevice === false) return undefined;
+    // Les titres pas vus d'abord : ce sont eux qu'on recommande.
+    const todo = catalog.filter((item) => item.tmdbId && !Array.isArray(item.keywords))
+      .sort((a, b) => (a.statut === 'vu') - (b.statut === 'vu'));
+    if (!todo.length) return undefined;
+    keywordsBackfillRef.current = true;
+    let cancelled = false;
+    (async () => {
+      for (const item of todo) {
+        if (cancelled) return;
+        const mediaType = item.tmdbMediaType || (item.type === 'Série' ? 'tv' : 'movie');
+        try {
+          const res = await fetch(`https://api.themoviedb.org/3/${mediaType}/${item.tmdbId}/keywords?api_key=${encodeURIComponent(tmdbApiKey)}`);
+          if (res.status === 429) { await new Promise((r) => setTimeout(r, 10000)); continue; }
+          if (!res.ok) continue;
+          const data = await res.json();
+          const keywords = (data.keywords || data.results || []).map((k) => k.name);
+          if (cancelled) return;
+          if (user && !offlineMode) {
+            await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bebs-family', item.id), { keywords });
+          } else {
+            setCatalog((prev) => prev.map((x) => (x.id === item.id ? { ...x, keywords } : x)));
+          }
+        } catch (err) {
+          console.error('TMDB keywords backfill failed:', err);
+        }
+        await new Promise((r) => setTimeout(r, 300));
+      }
+    })();
+    return () => { cancelled = true; keywordsBackfillRef.current = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, tmdbApiKey, catalog.length, user, offlineMode, isOwnerDevice]);
 
   const enrichedCatalog = useMemo(() => {
     // « Pas pour nous » disparaît partout (il reste dans le profil pour le remettre).
@@ -4023,6 +4080,7 @@ export default function App() {
                     ...(inCatalog || {}),
                     originalLanguage: full.originalLanguage,
                     tmdbVoteCount: full.tmdbVoteCount,
+                    keywords: full.keywords,
                     id: inCatalog?.id || `tmdb-${hit.media_type}-${hit.id}`,
                     matchedMood: hit.moodValue,
                     statut: inCatalog?.statut || 'pas_vu',
