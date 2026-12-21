@@ -1378,10 +1378,17 @@ function CardPosterVisual({ item, heightClass = 'h-48' }) {
       </div>
       <div className="flex items-center justify-between text-[10px] font-bold text-[#5C544B]">
         <span>{item.duree}</span>
-        <span>{item.ambiance}</span>
+        <span>{genreLine(item, 1)}</span>
       </div>
     </div>
   );
+}
+
+// Les vrais genres du titre, à la place de l'« ambiance » devinée à l'import
+// (« Comédie rythmée » par défaut, même pour un documentaire).
+function genreLine(item, max = 3) {
+  const genres = (item?.genres || []).filter((genre) => !/^(cinéma|comédie) français/i.test(genre) || (item.genres || []).length === 1);
+  return genres.slice(0, max).join(' • ');
 }
 
 function CinemaRail({ title, items, onSelect, dark = false }) {
@@ -4318,7 +4325,15 @@ export default function App() {
                             key={opt.value}
                             type="button"
                             aria-pressed={isSelected}
-                            onClick={() => handleSelectQuizOption(currentStepObj.key, opt.value)}
+                            onClick={() => {
+                              handleSelectQuizOption(currentStepObj.key, opt.value);
+                              // Question à choix unique : on passe à la suite d'un tap
+                              // (sauf là où l'on choisit entre résultats et Affiner).
+                              const single = ['format', 'style', 'language', 'duration'].includes(currentStepObj.key);
+                              if (single && quizStep !== QUICK_STEP_COUNT - 1 && !isLastQuizStep) {
+                                window.setTimeout(() => setQuizStep((step) => step + 1), 220);
+                              }
+                            }}
                             className={`group flex items-start gap-3.5 rounded-2xl border p-4 text-left transition-all hover:-translate-y-0.5 hover:border-[#C85A32] hover:shadow-md ${
                               isSelected
                                 ? 'border-[#C85A32] bg-[#C85A32]/5 ring-1 ring-[#C85A32]'
@@ -5470,7 +5485,7 @@ export default function App() {
                           <span>{warnings.join(', ')}</span>
                         </div>
                       )}
-                      {selectedItem.ambiance && <p className="bf-detail-tagline">{selectedItem.ambiance}</p>}
+                      {genreLine(selectedItem) && <p className="bf-detail-tagline">{genreLine(selectedItem)}</p>}
                       {(() => {
                         // Raison recalculée avec le moteur actuel, pas celle
                         // écrite au moment de l'ajout.
