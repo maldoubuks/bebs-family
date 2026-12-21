@@ -4,7 +4,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { signInAnonymously, onAuthStateChanged } from 'firebase/auth';
 import { collection, onSnapshot, setDoc } from 'firebase/firestore';
-import { Home, Search, Moon, X, ChevronLeft, Play, Plus, Check } from 'lucide-react';
+import { Home, Search, Moon, X, ChevronLeft, Play, Plus, Check, Heart, Star } from 'lucide-react';
 import { auth, db, appId } from './firebase.js';
 import { spaceDoc, spaceCol, spaceItemDoc } from './space.js';
 import { ScoreButtons, formatScore, scoreColor } from './scores.jsx';
@@ -61,31 +61,94 @@ const firstPlatform = (item, platforms) => {
 
 const genreText = (item) => (item.genres || []).join(' ').toLowerCase();
 
-// 15 titres très connus et variés : on cherche ceux qu'ils ont le plus de
-// chances d'avoir vus, pour apprendre vite.
-const pickOnboardingTitles = (items) => {
-  const known = items
-    .filter((item) => item.posterUrl)
-    .sort((a, b) => (Number(b.tmdbVoteCount) || 0) - (Number(a.tmdbVoteCount) || 0)
-      || (Number(b.tmdbVote) || 0) - (Number(a.tmdbVote) || 0));
+const SUPERHERO = /marvel|avengers|spider-?man|iron man|captain america|captain marvel|thor|x-men|hulk|ant-man|doctor strange|black panther|gardiens de la galaxie|guardians|deadpool|wolverine|batman|superman|justice league|wonder woman|aquaman|shazam|venom|eternals|black widow|shang-chi|fantastiques|fantastic four|thunderbolts|logan|joker|watchmen|the boys|dark knight|chevalier noir/i;
+const isSuperhero = (item) => SUPERHERO.test(item?.titre || '');
+const isFrench = (item) => String(item.originalLanguage || '').startsWith('fr') || /français|française/i.test((item.genres || []).join(' '));
+// Les premiers titres du catalogue n'ont pas de nombre d'avis : ce sont des
+// films connus, on les compte comme tels.
+const votes = (item) => Number(item.tmdbVoteCount) || (Number(item.tmdbVote) >= 7 ? 500 : 0);
+
+// Titres qu'on peut leur demander de noter : connus (beaucoup d'avis), avec
+// une affiche, jamais notés. Pas plus d'un super-héros s'ils n'en aiment pas :
+// sinon on ne fait noter que des Marvel à des gens qui n'en regardent pas.
+// Avec des coups de cœur, on trie par proximité avec leurs goûts ; sans, par
+// notoriété. Au plus 3 titres par genre, 10 films et 5 séries.
+// Proximité avec leurs coups de cœur : genres en commun, cinéma français,
+// même réalisateur, mêmes acteurs. (Le moteur de goûts juge par rapport à la
+// moyenne des notes : des 10/10 seuls ne lui apprennent rien.)
+const affinityWith = (loved) => {
+  if (!loved.length) return () => 0;
+  const genres = {};
+  loved.forEach((item) => (item.genres || []).forEach((g) => { genres[g.toLowerCase()] = (genres[g.toLowerCase()] || 0) + 1; }));
+  const frenchShare = loved.filter(isFrench).length / loved.length;
+  const directors = new Set(loved.map((item) => item.realisateur).filter(Boolean));
+  const cast = new Set(loved.flatMap((item) => item.casting || []));
+  return (item) => {
+    const shared = (item.genres || []).reduce((sum, g) => sum + (genres[g.toLowerCase()] || 0), 0) / loved.length;
+    const french = isFrench(item) ? frenchShare : 1 - frenchShare;
+    const people = (directors.has(item.realisateur) ? 1.5 : 0) + (item.casting || []).filter((name) => cast.has(name)).length * 0.5;
+    return shared * 2 + french * 2 + people;
+  };
+};
+
+const pickRateTitles = (items, { profile = null, loved = [], likesSuperheroes = false, count = ONBOARDING_COUNT, minVotes = 300 } = {}) => {
+  const affinity = affinityWith(loved);
+  // Pas de dessins animés pour enfants s'ils n'en ont pas choisi, et jamais un
+  // coup de cœur en double (certains titres existent deux fois au catalogue).
+  const likesAnimation = loved.some((item) => /animation|kids/i.test((item.genres || []).join(' ')));
+  const lovedTitles = new Set(loved.map((item) => item.titre.toLowerCase()));
+  const pool = items
+    .filter((item) => item.posterUrl && !item.reviewed && !item.addedByGuest && votes(item) >= minVotes)
+    .filter((item) => !lovedTitles.has(item.titre.toLowerCase()))
+    .filter((item) => likesAnimation || !/kids|animation/i.test((item.genres || []).join(' ')) || (item.type !== 'Série' && Number(item.tmdbVote) >= 7.5))
+    .map((item) => ({ item, rank: (profile ? matchScore(item, profile) : 0) + affinity(item) * 2 + Math.log10(votes(item) + 1) }))
+    .sort((a, b) => b.rank - a.rank)
+    .map(({ item }) => item);
   const perGenre = {};
   const picked = [];
-  const count = (isSeries) => picked.filter((item) => (item.type === 'Série') === isSeries).length;
-  for (const item of known) {
-    if (picked.length >= ONBOARDING_COUNT) break;
+  let heroes = 0;
+  const series = () => picked.filter((item) => item.type === 'Série').length;
+  const maxSeries = Math.round(count / 3);
+  for (const item of pool) {
+    if (picked.length >= count) break;
     const isSeries = item.type === 'Série';
-    if (count(isSeries) >= (isSeries ? 5 : ONBOARDING_COUNT - 5)) continue;
+    if (isSeries ? series() >= maxSeries : picked.length - series() >= count - maxSeries) continue;
+    if (isSuperhero(item) && (!likesSuperheroes || heroes >= 3)) continue;
     const genre = (item.genres || ['autre'])[0];
     if ((perGenre[genre] || 0) >= 3) continue;
     perGenre[genre] = (perGenre[genre] || 0) + 1;
+    if (isSuperhero(item)) heroes += 1;
     picked.push(item);
   }
-  // Pas assez de variété : on complète avec les plus connus restants.
-  for (const item of known) {
-    if (picked.length >= ONBOARDING_COUNT) break;
-    if (!picked.includes(item)) picked.push(item);
+  for (const item of pool) {
+    if (picked.length >= count) break;
+    if (!picked.includes(item) && !(isSuperhero(item) && !likesSuperheroes)) picked.push(item);
   }
   return picked;
+};
+const pickOnboardingTitles = (items) => pickRateTitles(items);
+
+// Idées d'incontournables : de grands titres très connus et variés, pour
+// qu'ils retrouvent vite ce qu'ils ont adoré (la recherche fait le reste).
+const pickClassics = (items) => {
+  const base = items.filter((item) => item.posterUrl && !item.addedByGuest && !isSuperhero(item));
+  const french = base.filter((item) => isFrench(item) && votes(item) >= 150 && Number(item.tmdbVote) >= 6.8);
+  const world = base.filter((item) => !isFrench(item) && votes(item) >= 800 && Number(item.tmdbVote) >= 7);
+  const byVotes = (a, b) => votes(b) - votes(a);
+  french.sort(byVotes);
+  world.sort(byVotes);
+  // Moitié grands films français, moitié incontournables du monde, en alternance.
+  const perGenre = {};
+  const out = [];
+  const lists = [french, world];
+  for (let i = 0; out.length < 24 && (french.length || world.length); i += 1) {
+    const list = lists[i % 2].length ? lists[i % 2] : lists[(i + 1) % 2];
+    const item = list.shift();
+    const genre = (item.genres || ['autre'])[0];
+    perGenre[genre] = (perGenre[genre] || 0) + 1;
+    if (perGenre[genre] <= 4) out.push(item);
+  }
+  return out;
 };
 
 // ---------------------------------------------------------------------------
@@ -195,8 +258,11 @@ export default function GuestApp({ token }) {
   useEffect(() => {
     if (localRef.current) {
       import('./data/bdd_bebs_family.json').then((mod) => {
+        // Test local : la copie du vrai catalogue si elle existe, sinon l'exemple.
+        let backup = null;
+        try { backup = JSON.parse(localStorage.getItem('bebs_family_catalog_backup')); } catch { /* vide */ }
         const data = mod.default;
-        setOwnerItems(Array.isArray(data) ? data : data.items || []);
+        setOwnerItems(backup?.length ? backup : Array.isArray(data) ? data : data.items || []);
         setSpace({ name: 'Elian & Olivia', people: ['Elian', 'Olivia'], photo: '/spaces/elian-olivia.jpg' });
         setLoaded(true);
       });
@@ -328,6 +394,35 @@ export default function GuestApp({ token }) {
     return { hero, rails, total: ranked.length };
   }, [catalog, platforms, profile]);
 
+  // Coups de cœur : notés 10/10 par les deux, puis les 15 titres à noter
+  // sont choisis d'après eux. Un titre absent du catalogue rejoint leurs ajouts.
+  const saveFavorites = async (choices) => {
+    const loved = [];
+    for (const choice of choices) {
+      let item = choice.item;
+      if (!item && choice.tmdb) {
+        const full = await fetchTmdbItem(DEFAULT_TMDB_API_KEY, choice.tmdb.id, choice.tmdb.media_type, { skipQuality: true });
+        if (!full) continue;
+        item = { ...full, id: `tmdb-${choice.tmdb.media_type}-${choice.tmdb.id}`, addedAt: new Date().toISOString(), suggestion: 'favorite' };
+        setGuestItems((prev) => (prev.some((p) => p.id === item.id) ? prev : [...prev, item]));
+        if (!localRef.current) {
+          try { await setDoc(spaceItemDoc(token, 'items', item.id), item); } catch { /* l'avis reste enregistré */ }
+        }
+      }
+      if (!item) continue;
+      loved.push(item);
+      saveReview(item.id, { statut: 'vu', scoreA: 10, scoreB: 10, seenA: true, seenB: true, favorite: true });
+    }
+    const lovedIds = new Set(loved.map((item) => item.id));
+    const withLoved = [
+      ...catalog.map((item) => (lovedIds.has(item.id) ? { ...item, statut: 'vu', scoreMalo: 10, scoreMomo: 10, reviewed: true } : item)),
+      ...loved.filter((item) => !catalog.some((c) => c.id === item.id)).map((item) => ({ ...overlay(item, null), statut: 'vu', scoreMalo: 10, scoreMomo: 10, reviewed: true }))
+    ];
+    const titles = pickRateTitles(withLoved, { loved, likesSuperheroes: loved.some(isSuperhero) });
+    await saveSpace({ favoritesAt: new Date().toISOString(), favoriteIds: [...lovedIds], onboardingIds: titles.map((item) => item.id) });
+    return loved.length;
+  };
+
   const openItem = (item) => go({ ...nav, detailId: item.id });
   const detailItem = nav.detailId ? catalog.find((item) => item.id === nav.detailId) : null;
 
@@ -346,13 +441,25 @@ export default function GuestApp({ token }) {
     return <div className="gs-root gs-center"><div className="gs-spinner" aria-label="Chargement" /></div>;
   }
 
-  // Premier lancement : intro → plateformes → 15 titres → visite.
+  // Premier lancement : intro → plateformes → incontournables → 15 titres → visite.
   const needsIntro = !space.platforms;
-  const needsRating = !needsIntro && !space.ratedAt;
+  const needsFavorites = !needsIntro && !space.favoritesAt && !space.ratedAt;
+  const needsRating = !needsIntro && !needsFavorites && !space.ratedAt;
   const needsTour = !needsIntro && !needsRating && !space.onboardedAt;
 
   if (needsIntro) {
-    return <Intro space={space} people={people} onDone={(chosen) => saveSpace({ platforms: chosen, onboardingIds: onboardingTitles.map((item) => item.id) })} />;
+    return <Intro space={space} people={people} onDone={(chosen) => saveSpace({ platforms: chosen })} />;
+  }
+  if (needsFavorites) {
+    return (
+      <Favorites
+        catalog={catalog}
+        people={people}
+        onboarding
+        onBack={() => saveSpace({ platforms: null })}
+        onDone={saveFavorites}
+      />
+    );
   }
   if (needsRating) {
     return (
@@ -373,6 +480,21 @@ export default function GuestApp({ token }) {
     return <Tour space={space} people={people} ratedCount={ratedCount} onDone={() => saveSpace({ onboardedAt: new Date().toISOString() })} />;
   }
 
+  if (nav.view === 'favorites') {
+    return (
+      <Favorites
+        catalog={catalog}
+        people={people}
+        onBack={back}
+        onDone={async (choices) => {
+          const count = await saveFavorites(choices);
+          go({ view: 'critique' }, { replace: true });
+          if (count) notify('Merci ! Voici des titres à noter, choisis d’après vos coups de cœur.');
+        }}
+      />
+    );
+  }
+
   return (
     <div className="gs-root">
       <header className="gs-header">
@@ -382,6 +504,7 @@ export default function GuestApp({ token }) {
         <nav className="gs-tabs gs-tabs--top" aria-label="Navigation">
           <TabButton icon={Home} label="Accueil" active={nav.view === 'home'} onClick={() => go({ view: 'home' }, { replace: nav.view === 'home' })} />
           <TabButton icon={Moon} label="Ce soir" active={nav.view === 'tonight'} onClick={() => go({ view: 'tonight', step: 0 })} />
+          <TabButton icon={Star} label="Critiquer" active={nav.view === 'critique'} onClick={() => go({ view: 'critique' }, { replace: nav.view === 'critique' })} />
           <TabButton icon={Search} label="Rechercher" active={nav.view === 'search'} onClick={() => go({ view: 'search' })} />
         </nav>
         <button type="button" className="gs-me" onClick={() => go({ view: 'me' })} aria-label="Votre profil">
@@ -392,6 +515,9 @@ export default function GuestApp({ token }) {
       <main className="gs-main">
         {nav.view === 'home' && (
           <HomeView space={space} home={home} profile={profile} platforms={platforms} onOpen={openItem} go={go} />
+        )}
+        {nav.view === 'critique' && (
+          <Critique catalog={catalog} profile={profile} reviews={reviews} people={people} favoriteIds={space.favoriteIds} onReview={saveReview} go={go} />
         )}
         {nav.view === 'tonight' && (
           <Tonight nav={nav} go={go} back={back} catalog={catalog} profile={profile} platforms={platforms} onOpen={openItem} />
@@ -407,6 +533,7 @@ export default function GuestApp({ token }) {
       <nav className="gs-tabs gs-tabs--bottom" aria-label="Navigation">
         <TabButton icon={Home} label="Accueil" active={nav.view === 'home'} onClick={() => go({ view: 'home' }, { replace: nav.view === 'home' })} />
         <TabButton icon={Moon} label="Ce soir" active={nav.view === 'tonight'} onClick={() => go({ view: 'tonight', step: 0 })} />
+        <TabButton icon={Star} label="Critiquer" active={nav.view === 'critique'} onClick={() => go({ view: 'critique' }, { replace: nav.view === 'critique' })} />
         <TabButton icon={Search} label="Rechercher" active={nav.view === 'search'} onClick={() => go({ view: 'search' })} />
       </nav>
 
@@ -473,7 +600,7 @@ function Intro({ space, people, onDone }) {
     <div className="gs-root gs-onboard">
       <div className="gs-onboard__bar">
         <button type="button" className="gs-back" onClick={() => window.history.back()}><ChevronLeft size={20} /> Retour</button>
-        <span className="gs-muted">Étape 1 sur 2</span>
+        <span className="gs-muted">Étape 1 sur 3</span>
       </div>
       <div className="gs-onboard__body">
         <h1 className="gs-title">Vous êtes abonnés à quoi ?</h1>
@@ -502,25 +629,77 @@ function Intro({ space, people, onDone }) {
 }
 
 // ---------------------------------------------------------------------------
+// Une carte à noter : « Vu / Pas vu », puis une note sur 10 par personne.
+// Utilisée à l'inscription et dans « Critiquer ».
+function RateCard({ item, review, people, onReview, onNext }) {
+  const [seen, setSeen] = useState(review ? review.statut === 'vu' : null);
+  const [scores, setScores] = useState(review?.statut === 'vu'
+    ? [review.scoreA ?? (review.seenA === false ? 'no' : undefined), review.scoreB ?? (review.seenB === false ? 'no' : undefined)]
+    : [undefined, undefined]);
+  const advanceRef = useRef(null);
+  useEffect(() => () => clearTimeout(advanceRef.current), []);
+
+  const markNotSeen = () => {
+    onReview(item.id, { statut: 'pas_vu', scoreA: null, scoreB: null });
+    onNext();
+  };
+
+  const pick = (who, value) => {
+    const updated = [...scores];
+    updated[who] = value;
+    setScores(updated);
+    clearTimeout(advanceRef.current);
+    if (updated.slice(0, people.length).every((v) => v !== undefined)) {
+      const nobody = updated.slice(0, people.length).every((v) => v === 'no');
+      onReview(item.id, nobody
+        ? { statut: 'pas_vu', scoreA: null, scoreB: null }
+        : {
+          statut: 'vu',
+          scoreA: typeof updated[0] === 'number' ? updated[0] : null,
+          scoreB: typeof updated[1] === 'number' ? updated[1] : null,
+          seenA: updated[0] !== 'no',
+          seenB: updated[1] !== 'no'
+        });
+      advanceRef.current = setTimeout(onNext, 450);
+    }
+  };
+
+  return (
+    <div className="gs-rate">
+      <div className="gs-rate__poster">
+        {item.posterUrl && <img src={item.posterUrl} alt="" />}
+      </div>
+      <div className="gs-rate__info">
+        <p className="gs-kicker">{item.type} • {item.annee}</p>
+        <h1 className="gs-title">{item.titre}</h1>
+        {seen !== true ? (
+          <>
+            <p className="gs-muted">Vous l’avez vu ?</p>
+            <div className="gs-rate__choices">
+              <button type="button" className="gs-btn gs-btn--ghost gs-btn--big" onClick={markNotSeen}>Pas vu</button>
+              <button type="button" className="gs-btn gs-btn--primary gs-btn--big" onClick={() => setSeen(true)}>Vu</button>
+            </div>
+          </>
+        ) : (
+          <div className="gs-rate__scores">
+            <p className="gs-muted">Votre note sur 10</p>
+            {people.slice(0, 2).map((name, who) => (
+              <PersonScore key={name} name={name} value={scores[who]} onPick={(value) => pick(who, value)} />
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function RateOnboarding({ titles, reviews, people, nav, go, back, onReview, onDone }) {
   const index = nav.view === 'rate' ? nav.step : titles.findIndex((item) => !reviews[item.id]);
   const current = index >= 0 ? titles[index] : null;
-  const [seen, setSeen] = useState(null);
-  const [scores, setScores] = useState([undefined, undefined]);
-  const advanceRef = useRef(null);
 
   useEffect(() => {
     if (nav.view !== 'rate') go({ view: 'rate', step: Math.max(0, index) }, { replace: true });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    const review = current ? reviews[current.id] : null;
-    setSeen(review ? review.statut === 'vu' : null);
-    setScores(review?.statut === 'vu'
-      ? [review.scoreA ?? (review.seenA === false ? 'no' : undefined), review.scoreB ?? (review.seenB === false ? 'no' : undefined)]
-      : [undefined, undefined]);
-    return () => clearTimeout(advanceRef.current);
-  }, [current?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const finished = !current || index >= titles.length;
   useEffect(() => {
@@ -533,67 +712,218 @@ function RateOnboarding({ titles, reviews, people, nav, go, back, onReview, onDo
     else go({ view: 'rate', step: index + 1 });
   };
 
-  const markNotSeen = () => {
-    onReview(current.id, { statut: 'pas_vu', scoreA: null, scoreB: null });
-    next();
-  };
-
-  const pick = (who, value) => {
-    const updated = [...scores];
-    updated[who] = value;
-    setScores(updated);
-    clearTimeout(advanceRef.current);
-    if (updated.every((v) => v !== undefined)) {
-      const nobody = updated.every((v) => v === 'no');
-      onReview(current.id, nobody
-        ? { statut: 'pas_vu', scoreA: null, scoreB: null }
-        : {
-          statut: 'vu',
-          scoreA: typeof updated[0] === 'number' ? updated[0] : null,
-          scoreB: typeof updated[1] === 'number' ? updated[1] : null,
-          seenA: updated[0] !== 'no',
-          seenB: updated[1] !== 'no'
-        });
-      advanceRef.current = setTimeout(next, 450);
-    }
-  };
-
   return (
     <div className="gs-root gs-onboard">
       <div className="gs-onboard__bar">
         {index > 0 ? (
           <button type="button" className="gs-back" onClick={back}><ChevronLeft size={20} /> Retour</button>
         ) : <span />}
-        <span className="gs-muted">{index + 1} / {titles.length}</span>
+        <span className="gs-muted">Étape 3 sur 3 • {index + 1} / {titles.length}</span>
         <button type="button" className="gs-link" onClick={next}>Passer</button>
       </div>
       <div className="gs-progress" aria-hidden="true"><span style={{ width: `${((index + 1) / titles.length) * 100}%` }} /></div>
+      <RateCard key={current.id} item={current} review={reviews[current.id]} people={people} onReview={onReview} onNext={next} />
+    </div>
+  );
+}
 
-      <div className="gs-rate" key={current.id}>
-        <div className="gs-rate__poster">
-          {current.posterUrl && <img src={current.posterUrl} alt="" />}
-        </div>
-        <div className="gs-rate__info">
-          <p className="gs-kicker">{current.type} • {current.annee}</p>
-          <h1 className="gs-title">{current.titre}</h1>
-          {seen !== true ? (
-            <>
-              <p className="gs-muted">Vous l’avez vu ?</p>
-              <div className="gs-rate__choices">
-                <button type="button" className="gs-btn gs-btn--ghost gs-btn--big" onClick={markNotSeen}>Pas vu</button>
-                <button type="button" className="gs-btn gs-btn--primary gs-btn--big" onClick={() => setSeen(true)}>Vu</button>
-              </div>
-            </>
-          ) : (
-            <div className="gs-rate__scores">
-              <p className="gs-muted">Votre note sur 10</p>
-              {people.slice(0, 2).map((name, who) => (
-                <PersonScore key={name} name={name} value={scores[who]} onPick={(value) => pick(who, value)} />
-              ))}
-            </div>
-          )}
-        </div>
+// ---------------------------------------------------------------------------
+// « Vos incontournables » : les films et séries qu'ils ont adorés. Le moteur
+// part de là (au lieu de leur faire noter les titres les plus connus de notre
+// catalogue, qui ne leur ressemblent pas).
+const MAX_FAVORITES = 5;
+
+function Favorites({ catalog, people, onboarding, onDone, onBack }) {
+  const [query, setQuery] = useState('');
+  const [remote, setRemote] = useState([]);
+  const [selected, setSelected] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [classics, setClassics] = useState(null);
+
+  // Idées : les films français les plus vus et les grands classiques du monde
+  // (TMDB), sans horreur, animation pour enfants ni super-héros. Notre
+  // catalogue ne les a pas forcément.
+  useEffect(() => {
+    const known = new Map(catalog.map((item) => [`${item.tmdbMediaType}-${item.tmdbId}`, item]));
+    const discover = (extra) => fetch(`https://api.themoviedb.org/3/discover/movie?api_key=${DEFAULT_TMDB_API_KEY}&language=fr-FR&sort_by=vote_count.desc&without_genres=27,16&${extra}`)
+      .then((res) => res.json()).then((data) => data.results || []).catch(() => []);
+    Promise.all([
+      discover('with_original_language=fr&vote_average.gte=6.8'),
+      discover('vote_average.gte=7.6')
+    ]).then(([french, world]) => {
+      const out = [];
+      const seen = new Set();
+      for (let i = 0; i < 20; i += 1) {
+        [french[i], world[i]].forEach((r) => {
+          if (!r?.poster_path || seen.has(r.id) || SUPERHERO.test(r.title || '')) return;
+          seen.add(r.id);
+          const inCatalog = known.get(`movie-${r.id}`);
+          out.push(inCatalog
+            ? { key: `movie-${r.id}`, titre: inCatalog.titre, posterUrl: inCatalog.posterUrl, item: inCatalog }
+            : { key: `movie-${r.id}`, titre: r.title, posterUrl: `https://image.tmdb.org/t/p/w342${r.poster_path}`, tmdb: { ...r, media_type: 'movie' } });
+        });
+      }
+      setClassics(out.length ? out.slice(0, 24) : pickClassics(catalog).map((item) => ({ key: `${item.tmdbMediaType}-${item.tmdbId}`, titre: item.titre, posterUrl: item.posterUrl, item })));
+    });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const q = query.trim().toLowerCase();
+  const localHits = useMemo(() => (q.length < 2 ? [] : catalog
+    .filter((item) => item.posterUrl && item.titre.toLowerCase().includes(q))
+    .sort((a, b) => votes(b) - votes(a))
+    .slice(0, 12)), [q, catalog]);
+
+  useEffect(() => {
+    if (q.length < 2) {
+      setRemote([]);
+      return undefined;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(`https://api.themoviedb.org/3/search/multi?api_key=${DEFAULT_TMDB_API_KEY}&language=fr-FR&query=${encodeURIComponent(q)}`);
+        const data = await res.json();
+        const known = new Set(catalog.map((item) => `${item.tmdbMediaType}-${item.tmdbId}`));
+        setRemote((data.results || [])
+          .filter((r) => (r.media_type === 'movie' || r.media_type === 'tv') && r.poster_path && !known.has(`${r.media_type}-${r.id}`))
+          .slice(0, 8)
+          .map((r) => ({
+            key: `${r.media_type}-${r.id}`,
+            titre: r.title || r.name,
+            posterUrl: `https://image.tmdb.org/t/p/w342${r.poster_path}`,
+            tmdb: r
+          })));
+      } catch {
+        setRemote([]);
+      }
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [q, catalog]);
+
+  const asChoice = (item) => ({ key: `${item.tmdbMediaType}-${item.tmdbId}`, titre: item.titre, posterUrl: item.posterUrl, item });
+  const isPicked = (key) => selected.some((choice) => choice.key === key);
+  const toggle = (choice) => {
+    if (isPicked(choice.key)) setSelected((prev) => prev.filter((c) => c.key !== choice.key));
+    else if (selected.length < MAX_FAVORITES) {
+      setSelected((prev) => [...prev, choice]);
+      setQuery('');
+    }
+  };
+
+  const finish = async () => {
+    setBusy(true);
+    await onDone(selected);
+    setBusy(false);
+  };
+
+  const Tile = ({ choice }) => {
+    const picked = isPicked(choice.key);
+    const full = !picked && selected.length >= MAX_FAVORITES;
+    return (
+      <button
+        type="button"
+        className={`gs-fav ${picked ? 'is-picked' : ''}`}
+        aria-pressed={picked}
+        disabled={full}
+        onClick={() => toggle(choice)}
+      >
+        <img src={choice.posterUrl} alt="" loading="lazy" />
+        <span className="gs-fav__heart"><Heart size={18} fill={picked ? 'currentColor' : 'none'} /></span>
+        <span className="gs-fav__title">{choice.titre}</span>
+      </button>
+    );
+  };
+
+  const searching = q.length >= 2;
+  return (
+    <div className="gs-root gs-onboard">
+      <div className="gs-onboard__bar">
+        {onBack ? <button type="button" className="gs-back" onClick={onBack}><ChevronLeft size={20} /> Retour</button> : <span />}
+        <span className="gs-muted">{onboarding ? 'Étape 2 sur 3' : 'Vos goûts'}</span>
+        <span />
       </div>
+      <div className="gs-onboard__body gs-favs">
+        <h1 className="gs-title">Vos incontournables</h1>
+        <p className="gs-muted">
+          Les films et séries que {people.length > 1 ? 'vous avez' : 'tu as'} adorés, ceux qu’on reverrait sans hésiter.
+          Choisissez-en jusqu’à {MAX_FAVORITES} : c’est de là qu’on part pour vous proposer des idées.
+        </p>
+
+        {selected.length > 0 && (
+          <div className="gs-favs__picked" aria-label="Vos choix">
+            {selected.map((choice) => (
+              <button key={choice.key} type="button" className="gs-chip" onClick={() => toggle(choice)}>
+                <img src={choice.posterUrl} alt="" />
+                <span>{choice.titre}</span>
+                <X size={16} aria-label="Retirer" />
+              </button>
+            ))}
+          </div>
+        )}
+
+        <label className="gs-search__field">
+          <Search size={20} aria-hidden="true" />
+          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Chercher un film, une série…" aria-label="Chercher un incontournable" />
+          {query && <button type="button" onClick={() => setQuery('')} aria-label="Effacer"><X size={18} /></button>}
+        </label>
+
+        {searching ? (
+          <div className="gs-favs__grid">
+            {localHits.map((item) => <Tile key={item.id} choice={asChoice(item)} />)}
+            {remote.map((choice) => <Tile key={choice.key} choice={choice} />)}
+            {!localHits.length && !remote.length && <p className="gs-muted">Aucun résultat.</p>}
+          </div>
+        ) : (
+          <>
+            <h2 className="gs-subtitle">Quelques idées</h2>
+            <div className="gs-favs__grid">
+              {classics === null && <div className="gs-spinner" aria-label="Chargement" />}
+              {(classics || []).map((choice) => <Tile key={choice.key} choice={choice} />)}
+            </div>
+          </>
+        )}
+      </div>
+      <div className="gs-onboard__foot">
+        <button type="button" className="gs-btn gs-btn--primary gs-btn--big" disabled={busy} onClick={finish}>
+          {busy ? 'Un instant…' : selected.length ? `Continuer avec ${selected.length} coup${selected.length > 1 ? 's' : ''} de cœur` : 'Passer cette étape'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// « Critiquer » : des titres proches de leurs goûts, à noter à la suite.
+function Critique({ catalog, profile, reviews, people, favoriteIds, onReview, go }) {
+  const likesSuperheroes = catalog.some((item) => item.reviewed && isSuperhero(item)
+    && Math.max(item.scoreMalo ?? -1, item.scoreMomo ?? -1) >= 7);
+  const loved = catalog.filter((item) => (favoriteIds || []).includes(item.id)
+    || (item.reviewed && Math.max(item.scoreMalo ?? -1, item.scoreMomo ?? -1) >= 9));
+  const build = () => pickRateTitles(catalog, { profile, loved, likesSuperheroes, count: 30, minVotes: 150 });
+  const [queue, setQueue] = useState(build);
+  const [index, setIndex] = useState(0);
+  const rated = Object.values(reviews).filter((review) => review.statut === 'vu').length;
+  const current = queue[index];
+
+  return (
+    <div className="gs-critique">
+      <div className="gs-critique__head">
+        <div>
+          <h1 className="gs-title">Critiquer</h1>
+          <p className="gs-muted">Des titres choisis d’après vos goûts. Chaque note affine vos idées. {rated} titre{rated > 1 ? 's' : ''} noté{rated > 1 ? 's' : ''}.</p>
+        </div>
+        {current && <button type="button" className="gs-link" onClick={() => setIndex((i) => i + 1)}>Passer</button>}
+      </div>
+      {current ? (
+        <RateCard key={current.id} item={current} review={reviews[current.id]} people={people} onReview={onReview} onNext={() => setIndex((i) => i + 1)} />
+      ) : (
+        <div className="gs-card gs-empty">
+          <p className="gs-muted">Bravo, c’est tout pour l’instant.</p>
+          <div className="gs-critique__end">
+            <button type="button" className="gs-btn gs-btn--primary" onClick={() => { setQueue(build()); setIndex(0); }}>Encore des titres</button>
+            <button type="button" className="gs-btn gs-btn--ghost" onClick={() => go({ view: 'home' })}>Voir l’accueil</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -678,10 +1008,22 @@ function Tour({ space, people, ratedCount, onDone }) {
 // ---------------------------------------------------------------------------
 function HomeView({ space, home, profile, platforms, onOpen, go }) {
   const { hero, rails } = home;
+  const banner = !space.favoritesAt && (
+    <section className="gs-banner">
+      <div>
+        <strong>Vos incontournables</strong>
+        <p>Dites-nous les films et séries que vous avez adorés : vos idées colleront vraiment à vos goûts.</p>
+      </div>
+      <button type="button" className="gs-btn gs-btn--white" onClick={() => go({ view: 'favorites' })}>
+        <Heart size={18} /> Les choisir
+      </button>
+    </section>
+  );
   const reason = hero ? tasteReason(hero, profile) : null;
   const platform = hero ? firstPlatform(hero, platforms) : null;
   return (
     <>
+      {banner}
       {hero ? (
         <section className="gs-hero">
           {(hero.backdropUrl || hero.posterUrl) && <img className="gs-hero__img" src={hero.backdropUrl || hero.posterUrl} alt="" />}
