@@ -41,7 +41,10 @@ import {
   SlidersHorizontal,
   Plus as PlusIcon,
   Settings,
-  Menu
+  Menu,
+  Home,
+  Moon,
+  Bookmark
 } from 'lucide-react';
 import {
   TONIGHT_MOODS,
@@ -3125,7 +3128,9 @@ export default function App() {
       const card = swipeCardRef.current;
       if (!card) return;
       const top = card.getBoundingClientRect().top + window.scrollY;
-      setSwipeCardHeight(Math.max(460, Math.round(window.innerHeight - top - 28)));
+      // La barre d'onglets du bas (téléphone) ne doit pas cacher les boutons.
+      const bottomBar = document.querySelector('.cinema-bottom-nav')?.offsetHeight || 0;
+      setSwipeCardHeight(Math.max(420, Math.round(window.innerHeight - top - bottomBar - 16)));
     };
     measure();
     window.addEventListener('resize', measure);
@@ -3421,6 +3426,39 @@ export default function App() {
     );
   }
 
+  // Onglets : en haut sur grand écran, barre fixe en bas sur téléphone (le
+  // menu qui défile cachait « Critiquer » et « Ma liste »).
+  const NAV_TABS = [
+    { id: 'home', label: 'Accueil', short: 'Accueil', icon: Home, count: null },
+    { id: 'series', label: 'Séries', short: 'Séries', icon: Tv, count: null },
+    { id: 'catalogue', label: 'Films', short: 'Films', icon: Film, count: navCounts.films },
+    { id: 'quiz', label: 'Ce soir', short: 'Ce soir', icon: Moon, count: null },
+    { id: 'calibrate', label: 'Critiquer', short: 'Critiquer', icon: Star, count: swipeQueue.length },
+    { id: 'maListe', label: 'Ma liste', short: 'Ma liste', icon: Bookmark, count: navCounts.toWatch }
+  ];
+  const goNav = (id) => {
+    setNavSection(id);
+    window.scrollTo(0, 0);
+    if (id === 'series') {
+      setStatusFilter('ALL');
+      setCatalogTypeFilter('Série');
+      setSearchQuery('');
+      setActiveTab('catalogue');
+    } else if (id === 'catalogue') {
+      setStatusFilter('ALL');
+      setCatalogTypeFilter('Film');
+      setSearchQuery('');
+      setActiveTab('catalogue');
+    } else if (id === 'maListe') {
+      setStatusFilter('pas_vu');
+      setCatalogTypeFilter('ALL');
+      setSearchQuery('');
+      setActiveTab('catalogue');
+    } else {
+      setActiveTab(id);
+    }
+  };
+
   // ============================================================================
   // 8. RENDU PRINCIPAL (DESIGN COCON CINÉFAMILLE : BEBS FAMILY)
   // ============================================================================
@@ -3468,40 +3506,14 @@ export default function App() {
               Bebs <span className="text-white">Family</span>
             </button>
 
-            <nav className="cinema-header__nav no-scrollbar ml-2 flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" aria-label="Navigation principale">
-              {[
-                { id: 'home', label: 'Accueil', count: null },
-                { id: 'series', label: 'Séries', count: null },
-                { id: 'catalogue', label: 'Films', count: navCounts.films },
-                { id: 'quiz', label: 'Ce soir', count: null },
-                { id: 'calibrate', label: 'Critiquer', count: swipeQueue.length },
-                { id: 'maListe', label: 'Ma liste', count: navCounts.toWatch }
-              ].map((tab) => {
+            <nav className="cinema-header__nav cinema-top-nav no-scrollbar ml-2 flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" aria-label="Navigation principale">
+              {NAV_TABS.map((tab) => {
                 const active = navSection === tab.id;
                 return (
                   <button
                     key={tab.id}
-                    onClick={() => {
-                      setNavSection(tab.id);
-                      if (tab.id === 'series') {
-                        setStatusFilter('ALL');
-                        setCatalogTypeFilter('Série');
-                        setSearchQuery('');
-                        setActiveTab('catalogue');
-                      } else if (tab.id === 'catalogue') {
-                        setStatusFilter('ALL');
-                        setCatalogTypeFilter('Film');
-                        setSearchQuery('');
-                        setActiveTab('catalogue');
-                      } else if (tab.id === 'maListe') {
-                        setStatusFilter('pas_vu');
-                        setCatalogTypeFilter('ALL');
-                        setSearchQuery('');
-                        setActiveTab('catalogue');
-                      } else {
-                        setActiveTab(tab.id);
-                      }
-                    }}
+                    aria-current={active ? 'page' : undefined}
+                    onClick={() => goNav(tab.id)}
                     className={`cinema-nav__item flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-2 text-sm font-medium transition ${
                       active
                         ? 'cinema-nav__item--active border-transparent text-white'
@@ -3705,6 +3717,22 @@ export default function App() {
 
         </div>
       </header>
+
+      <nav className="cinema-bottom-nav" aria-label="Navigation">
+        {NAV_TABS.map((tab) => {
+          const Icon = tab.icon;
+          const active = navSection === tab.id;
+          return (
+            <button key={tab.id} type="button" aria-current={active ? 'page' : undefined} className={`cinema-bottom-nav__item ${active ? 'is-active' : ''}`} onClick={() => goNav(tab.id)}>
+              <span className="cinema-bottom-nav__icon">
+                <Icon size={21} aria-hidden="true" />
+                {tab.id === 'calibrate' && tab.count > 0 && <span className="cinema-bottom-nav__dot">{tab.count > 99 ? '99+' : tab.count}</span>}
+              </span>
+              <span>{tab.short}</span>
+            </button>
+          );
+        })}
+      </nav>
 
       {/* ====================================================================== */}
       {/* CONTENU PRINCIPAL                                                      */}
@@ -4843,7 +4871,7 @@ export default function App() {
             {currentSwipeCard ? (
               <div
                 ref={swipeCardRef}
-                style={swipeCardHeight ? { height: `${swipeCardHeight}px` } : undefined}
+                style={swipeCardHeight ? { minHeight: `${swipeCardHeight}px` } : undefined}
                 className="bf-swipe-card flex flex-col overflow-hidden rounded-3xl border border-[#E8DFD3] bg-white shadow-lg"
               >
                 <div className="relative min-h-[96px] flex-1 overflow-hidden bg-[#181818]">
@@ -4914,9 +4942,9 @@ export default function App() {
                     {swipeStep === 'ask' ? (
                       <div className="grid h-full grid-cols-2 grid-rows-2 gap-2">
                         {[
-                          { value: 'oui', icon: '👀', label: 'Pas vu, j’aimerais' },
-                          { value: 'non', icon: '🙅', label: 'Pas vu, pas pour moi' },
-                          { value: null, icon: null, label: 'Pas vu, sans avis' }
+                          { value: 'oui', icon: '👀', label: 'Pas vu, j’aimerais', short: 'Envie de le voir' },
+                          { value: 'non', icon: '🙅', label: 'Pas vu, pas pour moi', short: 'Pas pour moi' },
+                          { value: null, icon: null, label: 'Pas vu, sans avis', short: 'Pas vu' }
                         ].map((choice) => (
                           <button
                             key={String(choice.value)}
@@ -4925,7 +4953,8 @@ export default function App() {
                             className="flex min-h-11 items-center justify-center gap-2 rounded-2xl border border-[#E8DFD3] bg-[#FAF6F0] px-3 text-sm font-extrabold text-[#2B2620] transition hover:border-[#C85A32] sm:text-base"
                           >
                             {choice.icon ? <span aria-hidden="true">{choice.icon}</span> : <ArrowRight className="h-5 w-5 text-[#7A7167]" />}
-                            {choice.label}
+                            <span className="hidden sm:inline">{choice.label}</span>
+                            <span className="sm:hidden">{choice.short}</span>
                           </button>
                         ))}
                         <button

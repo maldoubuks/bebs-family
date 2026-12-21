@@ -1574,3 +1574,30 @@ textarea {
 .bf-owner-space__actions { display: flex; gap: 0.5rem; margin-left: auto; }
 .bf-owner-space__actions button + button { background: rgba(255, 255, 255, 0.14); color: #fff; }
 @media (max-width: 520px) { .bf-owner-space__actions { width: 100%; } .bf-owner-space__actions button { flex: 1; } }
+
+/* Barre d'onglets du bas (téléphone) : tout est visible d'un coup d'œil. */
+.cinema-bottom-nav { display: none; }
+@media (max-width: 767px) {
+  .cinema-top-nav { display: none !important; }
+  .cinema-bottom-nav {
+    position: fixed; inset: auto 0 0; z-index: 40;
+    display: grid; grid-template-columns: repeat(6, 1fr);
+    padding: 0.25rem 0.25rem calc(0.25rem + env(safe-area-inset-bottom));
+    background: rgba(12, 12, 12, 0.97); border-top: 1px solid rgba(255, 255, 255, 0.1);
+    backdrop-filter: blur(12px);
+  }
+  .cinema-bottom-nav__item {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.2rem;
+    min-height: 54px; padding: 0; border: 0; background: none; color: rgba(255, 255, 255, 0.6);
+    font-size: 0.66rem; font-weight: 700; cursor: pointer; white-space: nowrap;
+  }
+  .cinema-bottom-nav__item.is-active { color: #fff; }
+  .cinema-bottom-nav__item.is-active .cinema-bottom-nav__icon { color: #E50914; }
+  .cinema-bottom-nav__icon { position: relative; display: grid; place-items: center; }
+  .cinema-bottom-nav__dot {
+    position: absolute; top: -6px; left: 13px; min-width: 18px; height: 18px; padding: 0 4px;
+    border-radius: 9px; background: #E50914; color: #fff; font-size: 0.6rem; font-weight: 800; line-height: 18px; text-align: center;
+  }
+  body { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+  .cinema-toast { bottom: calc(76px + env(safe-area-inset-bottom)) !important; }
+}
