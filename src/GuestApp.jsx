@@ -546,6 +546,11 @@ function Intro({ space, people, onDone }) {
   const [chosen, setChosen] = useState([]);
   const names = people.join(' & ');
   const toggle = (id) => setChosen((prev) => (prev.includes(id) ? prev.filter((p) => p !== id) : [...prev, id]));
+  // Le bouton ne doit pas attendre la fin du texte animé (≈ 8 s).
+  useEffect(() => {
+    const timer = setTimeout(() => setTyped(true), 1500);
+    return () => clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     const onPop = () => setStep(0);
