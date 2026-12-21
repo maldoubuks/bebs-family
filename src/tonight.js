@@ -413,14 +413,58 @@ export const refineFit = (item, answers = {}) => {
   return bonus;
 };
 
-// Classement selon VOS notes uniquement. Les avis du public ne servent qu'à
-// écarter les navets (isFlop) et à départager deux titres à égalité (0,3/pt).
-export const scoreTonight = (item, profile, moodValues, answers = {}) => {
+// Classement : vos goûts ET vos réponses du soir, à poids comparables.
+// Avant, les goûts pesaient jusqu'à 80 points et les réponses « Affiner »
+// 3 à 8 : on avait beau répondre, les mêmes titres revenaient.
+// - chaque envie cochée que le titre remplit compte (rire + comédie française
+//   > seulement l'une des deux), surtout si c'est son genre principal ;
+// - les réponses Affiner pèsent ×2,5 ;
+// - un titre déjà proposé ces derniers jours recule, et un peu de hasard
+//   fait varier les idées d'une fois sur l'autre.
+const MOOD_WEIGHT = 6;
+const REFINE_WEIGHT = 2.5;
+const SHOWN_KEY = 'bebs_tonight_shown';
+const SHOWN_DAYS = 14;
+
+const readShown = () => {
+  try {
+    const all = JSON.parse(localStorage.getItem(SHOWN_KEY) || '{}');
+    const limit = Date.now() - SHOWN_DAYS * 86400000;
+    return Object.fromEntries(Object.entries(all).map(([id, times]) => [id, (times || []).filter((t) => t > limit)]).filter(([, times]) => times.length));
+  } catch {
+    return {};
+  }
+};
+
+// À appeler quand des idées sont montrées : elles reculeront la prochaine fois.
+export const rememberShown = (items) => {
+  try {
+    const shown = readShown();
+    items.forEach((item) => { shown[item.id] = [...(shown[item.id] || []), Date.now()].slice(-5); });
+    localStorage.setItem(SHOWN_KEY, JSON.stringify(shown));
+  } catch {}
+};
+
+export const moodFit = (item, moodValues) => {
+  if (!moodValues.length) return 0;
+  const matched = moodValues.filter((value) => fitsMoods(item, [value]));
+  const main = lower((item.genres || [])[0]);
+  const primary = matched.some((value) => TONIGHT_MOOD_MAP[value]?.match?.test(main));
+  return matched.length + (primary ? 0.7 : 0);
+};
+
+export const scoreTonight = (item, profile, moodValues, answers = {}, { shown = readShown(), jitter = Math.random } = {}) => {
   const quality = reliableRating(item);
   const taste = tasteScore(item, profile);
   const refine = refineFit(item, answers);
+  const fit = moodFit(item, moodValues) * MOOD_WEIGHT + refine * REFINE_WEIGHT;
   const prior = !moodValues.length && isFrenchTitle(item) && /comédie/.test(genreText(item)) ? 2 : 0;
-  return { quality, taste, refine, total: tasteNote(taste) * 0.8 + publicScore(item) + refine + prior + (isWanted(item) ? WANTED_BONUS : 0) };
+  const repeat = (shown[item.id]?.length || 0) * 12;
+  // Programme jeunesse (Code Lyoko…) : seulement pour une soirée famille.
+  const kids = /kids/.test(genreText(item)) && !(answers.occasion || []).includes('family_cocoon') ? 15 : 0;
+  const total = tasteNote(taste) * 0.8 + publicScore(item) + fit + prior
+    + (isWanted(item) ? WANTED_BONUS : 0) - repeat - kids + jitter() * 6;
+  return { quality, taste, refine, fit, total };
 };
 
 // 3 propositions : la valeur sûre, pile vos goûts, le pari. Le reste suit,

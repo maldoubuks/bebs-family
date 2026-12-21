@@ -7,10 +7,10 @@ import { collection, onSnapshot, setDoc } from 'firebase/firestore';
 import { Home, Search, Moon, X, ChevronLeft, Play, Plus, Check, Heart, Star } from 'lucide-react';
 import { auth, db, appId } from './firebase.js';
 import { spaceDoc, spaceCol, spaceItemDoc } from './space.js';
-import { ScoreButtons, formatScore, scoreColor } from './scores.jsx';
+import { ScoreButtons, formatScore } from './scores.jsx';
 import {
   buildTasteProfile, matchScore, tasteReason, isComedy, isFlop,
-  fitsMoods, scoreTonight, pickTonight, TONIGHT_MOODS
+  fitsMoods, scoreTonight, pickTonight, rememberShown, TONIGHT_MOODS
 } from './tonight.js';
 import {
   DEFAULT_TMDB_API_KEY, STREAMING_PLATFORMS, getPlatformLabel, isEligibleCatalogItem,
@@ -220,27 +220,12 @@ function Rail({ title, items, onOpen }) {
   );
 }
 
-// Note d'une personne : 0 à 10, ou « Pas vu » pour celle qui ne l'a pas vu.
-function PersonScore({ name, value, onPick }) {
-  return (
-    <ScoreButtons
-      label={name}
-      status={value === 'no' ? 'Pas vu' : undefined}
-      value={typeof value === 'number' ? value : null}
-      onPick={(score) => onPick(score === null ? undefined : score)}
-      extra={(
-        <button
-          type="button"
-          className={`bf-score__btn gs-notseen ${value === 'no' ? 'is-active' : ''}`}
-          aria-pressed={value === 'no'}
-          onClick={() => onPick(value === 'no' ? undefined : 'no')}
-        >
-          Pas vu
-        </button>
-      )}
-    />
-  );
-}
+// Une seule note pour le couple : en général, les deux ont aimé (ou pas).
+// Elle est enregistrée pour les deux, le moteur reste le même.
+const coupleScore = (review) => (review?.statut === 'vu'
+  ? (typeof review.scoreA === 'number' ? review.scoreA : typeof review.scoreB === 'number' ? review.scoreB : null)
+  : null);
+const coupleReview = (score) => ({ statut: 'vu', scoreA: score, scoreB: score, seenA: true, seenB: true });
 
 // ---------------------------------------------------------------------------
 export default function GuestApp({ token }) {
@@ -631,11 +616,8 @@ function Intro({ space, people, onDone }) {
 // ---------------------------------------------------------------------------
 // Une carte à noter : « Vu / Pas vu », puis une note sur 10 par personne.
 // Utilisée à l'inscription et dans « Critiquer ».
-function RateCard({ item, review, people, onReview, onNext }) {
-  const [seen, setSeen] = useState(review ? review.statut === 'vu' : null);
-  const [scores, setScores] = useState(review?.statut === 'vu'
-    ? [review.scoreA ?? (review.seenA === false ? 'no' : undefined), review.scoreB ?? (review.seenB === false ? 'no' : undefined)]
-    : [undefined, undefined]);
+function RateCard({ item, review, onReview, onNext }) {
+  const [score, setScore] = useState(coupleScore(review));
   const advanceRef = useRef(null);
   useEffect(() => () => clearTimeout(advanceRef.current), []);
 
@@ -643,25 +625,11 @@ function RateCard({ item, review, people, onReview, onNext }) {
     onReview(item.id, { statut: 'pas_vu', scoreA: null, scoreB: null });
     onNext();
   };
-
-  const pick = (who, value) => {
-    const updated = [...scores];
-    updated[who] = value;
-    setScores(updated);
+  const pick = (value) => {
+    setScore(value);
+    onReview(item.id, coupleReview(value));
     clearTimeout(advanceRef.current);
-    if (updated.slice(0, people.length).every((v) => v !== undefined)) {
-      const nobody = updated.slice(0, people.length).every((v) => v === 'no');
-      onReview(item.id, nobody
-        ? { statut: 'pas_vu', scoreA: null, scoreB: null }
-        : {
-          statut: 'vu',
-          scoreA: typeof updated[0] === 'number' ? updated[0] : null,
-          scoreB: typeof updated[1] === 'number' ? updated[1] : null,
-          seenA: updated[0] !== 'no',
-          seenB: updated[1] !== 'no'
-        });
-      advanceRef.current = setTimeout(onNext, 450);
-    }
+    advanceRef.current = setTimeout(onNext, 450);
   };
 
   return (
@@ -672,22 +640,9 @@ function RateCard({ item, review, people, onReview, onNext }) {
       <div className="gs-rate__info">
         <p className="gs-kicker">{item.type} • {item.annee}</p>
         <h1 className="gs-title">{item.titre}</h1>
-        {seen !== true ? (
-          <>
-            <p className="gs-muted">Vous l’avez vu ?</p>
-            <div className="gs-rate__choices">
-              <button type="button" className="gs-btn gs-btn--ghost gs-btn--big" onClick={markNotSeen}>Pas vu</button>
-              <button type="button" className="gs-btn gs-btn--primary gs-btn--big" onClick={() => setSeen(true)}>Vu</button>
-            </div>
-          </>
-        ) : (
-          <div className="gs-rate__scores">
-            <p className="gs-muted">Votre note sur 10</p>
-            {people.slice(0, 2).map((name, who) => (
-              <PersonScore key={name} name={name} value={scores[who]} onPick={(value) => pick(who, value)} />
-            ))}
-          </div>
-        )}
+        <p className="gs-muted">Vu ? Votre note sur 10</p>
+        <ScoreButtons value={score} onPick={(value) => value !== null && pick(value)} />
+        <button type="button" className="gs-btn gs-btn--ghost gs-btn--big gs-rate__notseen" onClick={markNotSeen}>Pas vu</button>
       </div>
     </div>
   );
@@ -722,7 +677,7 @@ function RateOnboarding({ titles, reviews, people, nav, go, back, onReview, onDo
         <button type="button" className="gs-link" onClick={next}>Passer</button>
       </div>
       <div className="gs-progress" aria-hidden="true"><span style={{ width: `${((index + 1) / titles.length) * 100}%` }} /></div>
-      <RateCard key={current.id} item={current} review={reviews[current.id]} people={people} onReview={onReview} onNext={next} />
+      <RateCard key={current.id} item={current} review={reviews[current.id]} onReview={onReview} onNext={next} />
     </div>
   );
 }
@@ -914,7 +869,7 @@ function Critique({ catalog, profile, reviews, people, favoriteIds, onReview, go
         {current && <button type="button" className="gs-link" onClick={() => setIndex((i) => i + 1)}>Passer</button>}
       </div>
       {current ? (
-        <RateCard key={current.id} item={current} review={reviews[current.id]} people={people} onReview={onReview} onNext={() => setIndex((i) => i + 1)} />
+        <RateCard key={current.id} item={current} review={reviews[current.id]} onReview={onReview} onNext={() => setIndex((i) => i + 1)} />
       ) : (
         <div className="gs-card gs-empty">
           <p className="gs-muted">Bravo, c’est tout pour l’instant.</p>
@@ -1092,7 +1047,12 @@ function Tonight({ nav, go, back, catalog, profile, platforms, onOpen }) {
       return fitsMoods(item, moods);
     }).map((item) => ({ ...item, tonight: scoreTonight(item, profile, moods) }));
     return candidates.length ? pickTonight(candidates, profile) : [];
-  }, [step, answers, catalog, platforms, profile]);
+    // Calculé une fois par série de réponses : une nouvelle note ne doit pas
+    // rebattre les idées sous leurs yeux.
+  }, [step, answers, platforms]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (results.length) rememberShown(results.slice(0, 3));
+  }, [results]);
 
   const questions = [
     { key: 'format', title: 'Ce soir, plutôt…', options: FORMAT_OPTIONS },
@@ -1308,36 +1268,14 @@ function MeView({ space, people, catalog, back, saveSpace }) {
 
 // ---------------------------------------------------------------------------
 function Detail({ item, people, platforms, profile, back, onReview, review }) {
-  const [rating, setRating] = useState(item.statut === 'vu');
-  const scoreValue = (who) => {
-    const key = who === 0 ? 'scoreA' : 'scoreB';
-    const seenKey = who === 0 ? 'seenA' : 'seenB';
-    if (typeof review?.[key] === 'number') return review[key];
-    return review?.statut === 'vu' && review?.[seenKey] === false ? 'no' : undefined;
-  };
+  const score = coupleScore(review);
   useEffect(() => {
     document.body.style.overflow = 'hidden';
     return () => { document.body.style.overflow = ''; };
   }, []);
-  useEffect(() => setRating(item.statut === 'vu'), [item.id]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const pick = (who, value) => {
-    const values = [scoreValue(0), scoreValue(1)];
-    values[who] = value;
-    const nobody = values.every((v) => v === 'no' || v === undefined) && values.some((v) => v === 'no') && values.every((v) => v !== undefined);
-    onReview(item.id, nobody
-      ? { statut: 'pas_vu', scoreA: null, scoreB: null }
-      : {
-        statut: 'vu',
-        scoreA: typeof values[0] === 'number' ? values[0] : null,
-        scoreB: typeof values[1] === 'number' ? values[1] : null,
-        seenA: values[0] !== 'no',
-        seenB: values[1] !== 'no'
-      });
-  };
-  const notSeen = () => {
-    onReview(item.id, { statut: 'pas_vu', scoreA: null, scoreB: null });
-    setRating(false);
+  const pick = (value) => {
+    if (value === null) onReview(item.id, { statut: 'pas_vu', scoreA: null, scoreB: null });
+    else onReview(item.id, coupleReview(value));
   };
   const platform = firstPlatform(item, platforms);
   const reason = item.statut !== 'vu' ? tasteReason(item, profile) : null;
@@ -1365,22 +1303,13 @@ function Detail({ item, people, platforms, profile, back, onReview, review }) {
           {reason && <p className="gs-hero__reason">{reason}</p>}
 
           <section className="gs-detail__rate">
-            {!rating ? (
-              <div className="gs-detail__seen">
-                <span>Vous l’avez vu ?</span>
-                <button type="button" className="gs-btn gs-btn--primary" onClick={() => setRating(true)}>Oui, on le note</button>
-              </div>
-            ) : (
-              <>
-                <div className="gs-detail__seen">
-                  <span>Votre note sur 10</span>
-                  <button type="button" className="gs-link" onClick={notSeen}>Finalement pas vu</button>
-                </div>
-                {people.slice(0, 2).map((name, who) => (
-                  <PersonScore key={name} name={name} value={scoreValue(who)} onPick={(value) => pick(who, value)} />
-                ))}
-              </>
-            )}
+            <ScoreButtons
+              label={score === null ? 'Déjà vu ? Notez-le' : 'Votre note'}
+              status={score === null ? ' ' : undefined}
+              value={score}
+              onPick={pick}
+            />
+            {score !== null && <button type="button" className="gs-link" onClick={() => pick(null)}>Finalement pas vu</button>}
           </section>
 
           {item.synopsis && <p className="gs-detail__synopsis">{item.synopsis}</p>}
@@ -1390,16 +1319,6 @@ function Detail({ item, people, platforms, profile, back, onReview, review }) {
             {item.realisateur && (<><dt>{item.type === 'Série' ? 'Création' : 'Réalisation'}</dt><dd>{item.realisateur}</dd></>)}
           </dl>
           <WatchOfferList item={item} />
-          {item.statut === 'vu' && (typeof item.scoreMalo === 'number' || typeof item.scoreMomo === 'number') && (
-            <p className="gs-muted">
-              {[0, 1].map((who) => {
-                const value = who === 0 ? item.scoreMalo : item.scoreMomo;
-                return typeof value === 'number' ? (
-                  <span key={who} className="gs-score-chip" style={{ color: scoreColor(value) }}>{people[who]} {formatScore(value)}/10</span>
-                ) : null;
-              })}
-            </p>
-          )}
         </div>
       </div>
     </div>

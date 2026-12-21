@@ -66,7 +66,8 @@ import {
   clearTonightPick,
   REFERENCE_FILMS,
   isFeelGood,
-  isHeavyByKeywords
+  isHeavyByKeywords,
+  rememberShown
 } from './tonight';
 import { ScoreButtons, ScoreBadge, personScore, personWeight, scoreFields, scoreLabel, formatScore, tasteWeight, interestOf, isNotForUs, isWanted } from './scores.jsx';
 
@@ -4158,7 +4159,10 @@ export default function App() {
             const ranked = [...unique].sort((a, b) => b.tonight.total - a.tonight.total);
             const checked = await Promise.all(ranked.slice(0, 12).map(fetchAllocine));
             const finalPool = [...checked, ...ranked.slice(12)].filter((item) => isWanted(item) || !isFlop(item));
-            setQuizResults(pickTonight(finalPool, tasteProfile));
+            const picked = pickTonight(finalPool, tasteProfile);
+            setQuizResults(picked);
+            // Les 3 idées montrées reculeront la prochaine fois : on varie.
+            rememberShown(picked.slice(0, 3));
             setQuizLoading(false);
           };
 

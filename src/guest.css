@@ -211,3 +211,9 @@
 .gs-critique__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
 .gs-critique .gs-rate { padding-left: 0; padding-right: 0; }
 .gs-critique__end { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+
+/* Note du couple */
+.gs-rate__info .bf-score { margin-top: 0.5rem; }
+.gs-rate__notseen { margin-top: 1rem; }
+.gs-detail__rate { display: grid; gap: 0.25rem; justify-items: start; }
+.gs-detail__rate .bf-score { width: 100%; }
