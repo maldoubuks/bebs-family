@@ -405,7 +405,14 @@ export const refineFit = (item, answers = {}) => {
   if (has('energy', 'human_drama')) bonus += /drame|romance/.test(text) ? 5 : -2;
   if (has('energy', 'mindbending')) bonus += /mystère|thriller|science/.test(text) ? 5 : -2;
   if (has('occasion', 'christmas')) bonus += /noël|christmas/.test(title) ? 8 : /famil/.test(text) ? 3 : 0;
-  if (has('occasion', 'family_cocoon')) bonus += /famil|animation/.test(text) ? 5 : /horreur|thriller|guerre/.test(text) ? -6 : 0;
+  // Soirée famille = un film qu'on regarde tous ensemble, pas un programme
+  // pour enfants : comédie, aventure, histoire qui fait du bien ; jamais dur.
+  if (has('occasion', 'family_cocoon')) {
+    bonus += /horreur|thriller|guerre|crime/.test(text) ? -6
+      : /kids/.test(text) ? -4
+      : /animation/.test(text) ? 0
+      : /comédie|aventure|famil/.test(text) ? 5 : 0;
+  }
   if (has('occasion', 'couple')) bonus += /romance|drame/.test(text) ? 4 : 0;
   if (has('occasion', 'action_night')) bonus += /action|thriller|aventure/.test(text) ? 5 : -3;
   if (has('occasion', 'summer_friends')) bonus += /comédie|aventure/.test(text) ? 4 : 0;
@@ -460,8 +467,8 @@ export const scoreTonight = (item, profile, moodValues, answers = {}, { shown = 
   const fit = moodFit(item, moodValues) * MOOD_WEIGHT + refine * REFINE_WEIGHT;
   const prior = !moodValues.length && isFrenchTitle(item) && /comédie/.test(genreText(item)) ? 2 : 0;
   const repeat = (shown[item.id]?.length || 0) * 12;
-  // Programme jeunesse (Code Lyoko…) : seulement pour une soirée famille.
-  const kids = /kids/.test(genreText(item)) && !(answers.occasion || []).includes('family_cocoon') ? 15 : 0;
+  // Programme jeunesse (Code Lyoko…) : jamais en tête, même en soirée famille.
+  const kids = /kids/.test(genreText(item)) ? 15 : 0;
   const total = tasteNote(taste) * 0.8 + publicScore(item) + fit + prior
     + (isWanted(item) ? WANTED_BONUS : 0) - repeat - kids + jitter() * 6;
   return { quality, taste, refine, fit, total };
