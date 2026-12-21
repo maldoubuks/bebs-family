@@ -100,20 +100,19 @@ function SpaceRow({ space, catalog, notify }) {
   }, [space.id]);
 
   const link = spaceLink(space.id);
-  const share = async () => {
-    if (navigator.share) {
-      try {
-        await navigator.share({ title: 'Bebs', text: `Votre espace ciné, ${space.name} 🍿`, url: link });
-        return;
-      } catch {
-        // Partage annulé : on copie.
-      }
-    }
+  const copy = async () => {
     try {
       await navigator.clipboard.writeText(link);
       notify('Lien copié');
     } catch {
       window.prompt('Copiez ce lien :', link);
+    }
+  };
+  const share = async () => {
+    try {
+      await navigator.share({ title: 'Bebs', text: `Votre espace ciné, ${space.name} 🍿`, url: link });
+    } catch {
+      // Partage annulé : rien à faire.
     }
   };
 
@@ -152,7 +151,10 @@ function SpaceRow({ space, catalog, notify }) {
               : details?.platforms ? 'En train de noter ses premiers titres' : 'Lien pas encore ouvert'}
           </small>
         </div>
-        <button type="button" onClick={share}>Partager le lien</button>
+        <div className="bf-owner-space__actions">
+          <button type="button" onClick={copy}>Copier le lien</button>
+          {typeof navigator !== 'undefined' && navigator.share && <button type="button" onClick={share}>Partager</button>}
+        </div>
       </div>
       {pending.length > 0 && (
         <div className="bf-owner-suggestions">
