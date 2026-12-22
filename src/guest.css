@@ -253,3 +253,4 @@
 .gs-detail__envie { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.75rem; }
 .gs-detail__envie .gs-btn { min-height: 44px; }
 .gs-detail__envie .gs-btn.is-on { border-color: #e50914; background: rgba(229, 9, 20, 0.18); color: #fff; }
+.gs-detail__envie .gs-btn { gap: 0.45rem; }
