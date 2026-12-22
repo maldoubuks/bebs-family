@@ -65,6 +65,7 @@ const firstPlatform = (item, platforms) => {
 const genreText = (item) => (item.genres || []).join(' ').toLowerCase();
 
 const SUPERHERO = /marvel|avengers|spider-?man|iron man|captain america|captain marvel|thor|x-men|hulk|ant-man|doctor strange|black panther|gardiens de la galaxie|guardians|deadpool|wolverine|batman|superman|justice league|wonder woman|aquaman|shazam|venom|eternals|black widow|shang-chi|fantastiques|fantastic four|thunderbolts|logan|joker|watchmen|the boys|dark knight|chevalier noir/i;
+const KIDS_FRANCHISE = /miraculous|barbie|clochette|pat'? ?patrouille|peppa|totally spies|lolirock|code lyoko|grizzy|ninjago|my little pony|pok[eé]mon|trolls|baby boss|les minions|bob l'[ée]ponge|tchoupi|t'choupi/i;
 const isSuperhero = (item) => SUPERHERO.test(item?.titre || '');
 const isFrench = (item) => String(item.originalLanguage || '').startsWith('fr') || /français|française/i.test((item.genres || []).join(' '));
 // Les premiers titres du catalogue n'ont pas de nombre d'avis : ce sont des
@@ -363,10 +364,13 @@ export default function GuestApp({ token }) {
     const lovesAnimFilms = loved.some((item) => isAnim(item) && item.type !== 'Série');
     const likesSuperheroes = loved.some(isSuperhero);
     const animOk = (item) => {
-      if (isKids(item) && !lovesKids) return false;
+      if ((isKids(item) || KIDS_FRANCHISE.test(item.titre || '')) && !lovesKids) return false;
       if (!isAnim(item)) return true;
       if (item.type === 'Série') return lovesAnimSeries;
-      return Number(item.tmdbVote) >= (lovesAnimFilms ? 7 : 7.5);
+      if (Number(item.tmdbVote) < (lovesAnimFilms ? 7 : 7.5)) return false;
+      // Film d'animation familial : seulement les très connus (Pixar,
+      // Ghibli…), pas les déclinaisons de séries jeunesse (Miraculous World).
+      return !/famil/.test(g(item)) || votes(item) >= 1500;
     };
     return {
       ok: (item) => item.envieMalo !== 'non' && animOk(item),
