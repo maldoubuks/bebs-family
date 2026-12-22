@@ -352,12 +352,24 @@ export default function GuestApp({ token }) {
   const taste = useMemo(() => {
     const loved = catalog.filter((item) => item.statut === 'vu' && Math.max(item.scoreMalo ?? 0, item.scoreMomo ?? 0) >= 9);
     const affinity = affinityWith(loved);
-    const kidsText = (item) => /kids|animation|enfant/i.test((item.genres || []).join(' '));
-    const likesAnimation = loved.some(kidsText);
+    // Un film d'animation adoré (Ma vie de courgette…) n'ouvre pas la porte
+    // aux séries pour enfants : on distingue programmes jeunesse, séries
+    // animées et films d'animation.
+    const g = (item) => (item.genres || []).join(' ').toLowerCase();
+    const isKids = (item) => /kids|enfant|jeunesse/.test(g(item));
+    const isAnim = (item) => /animation/.test(g(item));
+    const lovesKids = loved.some(isKids);
+    const lovesAnimSeries = loved.some((item) => isAnim(item) && item.type === 'Série');
+    const lovesAnimFilms = loved.some((item) => isAnim(item) && item.type !== 'Série');
     const likesSuperheroes = loved.some(isSuperhero);
+    const animOk = (item) => {
+      if (isKids(item) && !lovesKids) return false;
+      if (!isAnim(item)) return true;
+      if (item.type === 'Série') return lovesAnimSeries;
+      return Number(item.tmdbVote) >= (lovesAnimFilms ? 7 : 7.5);
+    };
     return {
-      ok: (item) => item.envieMalo !== 'non'
-        && (likesAnimation || !kidsText(item) || (item.type !== 'Série' && Number(item.tmdbVote) >= 7.5)),
+      ok: (item) => item.envieMalo !== 'non' && animOk(item),
       bonus: (item) => affinity(item) * 1.5 + Math.log10(votes(item) + 1) * 0.6
         - (isSuperhero(item) && !likesSuperheroes ? 8 : 0) + (item.envieMalo === 'oui' ? 6 : 0)
     };
@@ -391,7 +403,7 @@ export default function GuestApp({ token }) {
       ['Aventure et imaginaire', take(ranked.filter((item) => /aventure|action|science|fantas|animation/.test(genreText(item))))],
       ['Séries à commencer', take(ranked.filter((item) => item.type === 'Série'))],
       ['Films pour ce soir', take(ranked.filter((item) => item.type !== 'Série'))],
-      ['Vos ajouts', catalog.filter((item) => item.addedByGuest)],
+      ['Vos ajouts', catalog.filter((item) => item.addedByGuest && item.suggestion !== 'favorite')],
       ['Déjà vus', catalog
         .filter((item) => item.statut === 'vu')
         .sort((a, b) => (Math.max(b.scoreMalo ?? -1, b.scoreMomo ?? -1)) - (Math.max(a.scoreMalo ?? -1, a.scoreMomo ?? -1)))
@@ -492,6 +504,7 @@ export default function GuestApp({ token }) {
         catalog={catalog}
         people={people}
         onBack={back}
+        initial={(space?.favoriteIds || []).map((id) => catalog.find((item) => item.id === id))}
         onDone={async (choices) => {
           const count = await saveFavorites(choices);
           go({ view: 'critique' }, { replace: true });
@@ -532,7 +545,7 @@ export default function GuestApp({ token }) {
           <SearchView catalog={catalog} token={token} local={localRef.current} onOpen={openItem} notify={notify} onAdded={(item) => setGuestItems((prev) => (prev.some((p) => p.id === item.id) ? prev : [...prev, item]))} />
         )}
         {nav.view === 'me' && (
-          <MeView space={space} people={people} catalog={catalog} back={back} saveSpace={saveSpace} />
+          <MeView space={space} people={people} catalog={catalog} back={back} saveSpace={saveSpace} go={go} onOpen={openItem} />
         )}
       </main>
 
@@ -613,7 +626,7 @@ function Intro({ space, people, onDone }) {
         <span className="gs-muted">Étape 1 sur 3</span>
       </div>
       <div className="gs-onboard__body">
-        <h1 className="gs-title">Vous êtes abonnés à quoi ?</h1>
+        <h1 className="gs-title">{people.length > 1 ? 'Vous êtes abonnés à quoi ?' : 'Vous êtes abonné à quoi ?'}</h1>
         <p className="gs-muted">On ne vous proposera que ce que vous pouvez regarder. France.tv, Arte, TF1+ et M6+ sont déjà inclus, c’est gratuit.</p>
         <div className="gs-platforms">
           {PLATFORM_CHOICES.map((id) => {
@@ -729,10 +742,13 @@ function RateOnboarding({ titles, reviews, people, nav, go, back, onReview, onDo
 // catalogue, qui ne leur ressemblent pas).
 const MAX_FAVORITES = 5;
 
-function Favorites({ catalog, people, onboarding, onDone, onBack }) {
+function Favorites({ catalog, people, onboarding, onDone, onBack, initial = [] }) {
   const [query, setQuery] = useState('');
   const [remote, setRemote] = useState([]);
-  const [selected, setSelected] = useState([]);
+  const [selected, setSelected] = useState(() => initial
+    .filter(Boolean)
+    .slice(0, MAX_FAVORITES)
+    .map((item) => ({ key: `${item.tmdbMediaType}-${item.tmdbId}`, titre: item.titre, posterUrl: item.posterUrl, item })));
   const [busy, setBusy] = useState(false);
   const [classics, setClassics] = useState(null);
 
@@ -843,7 +859,7 @@ function Favorites({ catalog, people, onboarding, onDone, onBack }) {
       <div className="gs-onboard__body gs-favs">
         <h1 className="gs-title">Vos incontournables</h1>
         <p className="gs-muted">
-          Les films et séries que {people.length > 1 ? 'vous avez' : 'tu as'} adorés, ceux qu’on reverrait sans hésiter.
+          Les films et séries que vous avez adorés, ceux qu’on reverrait sans hésiter.
           Choisissez-en jusqu’à {MAX_FAVORITES} : c’est de là qu’on part pour vous proposer des idées.
         </p>
 
@@ -1245,7 +1261,7 @@ function SearchView({ catalog, token, local, onOpen, notify, onAdded }) {
 }
 
 // ---------------------------------------------------------------------------
-function MeView({ space, people, catalog, back, saveSpace }) {
+function MeView({ space, people, catalog, back, saveSpace, go, onOpen }) {
   const [platforms, setPlatforms] = useState(space.platforms || []);
   const seen = catalog.filter((item) => item.statut === 'vu');
   const toggle = (id) => {
@@ -1265,6 +1281,24 @@ function MeView({ space, people, catalog, back, saveSpace }) {
           <p className="gs-muted">{seen.length} titre{seen.length > 1 ? 's' : ''} vu{seen.length > 1 ? 's' : ''} et noté{seen.length > 1 ? 's' : ''}</p>
         </div>
       </div>
+      {[
+        ['Vous avez envie de les voir', catalog.filter((item) => item.statut !== 'vu' && item.envieMalo === 'oui')],
+        ['Pas pour vous (touchez pour changer d’avis)', catalog.filter((item) => item.statut !== 'vu' && item.envieMalo === 'non')]
+      ].map(([title, items]) => items.length > 0 && (
+        <section key={title}>
+          <h2 className="gs-subtitle">{title}</h2>
+          <div className="gs-me-view__row">
+            {items.map((item) => (
+              <button key={item.id} type="button" className="gs-me-view__poster" onClick={() => onOpen(item)} aria-label={item.titre}>
+                {item.posterUrl ? <img src={item.posterUrl} alt="" loading="lazy" /> : <span>{item.titre}</span>}
+              </button>
+            ))}
+          </div>
+        </section>
+      ))}
+      <button type="button" className="gs-btn gs-btn--ghost gs-me-view__favs" onClick={() => go({ view: 'favorites' })}>
+        <Heart size={18} /> {space.favoritesAt ? 'Revoir vos incontournables' : 'Choisir vos incontournables'}
+      </button>
       <h2 className="gs-subtitle">Vos plateformes</h2>
       <div className="gs-platforms">
         {PLATFORM_CHOICES.map((id) => {
@@ -1328,6 +1362,22 @@ function Detail({ item, people, platforms, profile, back, onReview, review }) {
               onPick={pick}
             />
             {score !== null && <button type="button" className="gs-link" onClick={() => pick(null)}>Finalement pas vu</button>}
+            {score === null && (
+              <div className="gs-detail__envie">
+                <span className="gs-muted">Pas encore vu ?</span>
+                {[['oui', '👀 Envie de le voir'], ['non', '🙅 Pas pour nous']].map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={review?.envie === value}
+                    className={`gs-btn gs-btn--ghost ${review?.envie === value ? 'is-on' : ''}`}
+                    onClick={() => onReview(item.id, { statut: 'pas_vu', scoreA: null, scoreB: null, envie: review?.envie === value ? null : value })}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
           </section>
 
           {item.synopsis && <p className="gs-detail__synopsis">{item.synopsis}</p>}
