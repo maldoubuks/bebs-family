@@ -217,3 +217,31 @@
 .gs-rate__notseen { margin-top: 1rem; }
 .gs-detail__rate { display: grid; gap: 0.25rem; justify-items: start; }
 .gs-detail__rate .bf-score { width: 100%; }
+.gs-rate__unseen { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.5rem; margin-top: 1rem; }
+.gs-rate__unseen .gs-btn { min-height: 48px; padding: 0.5rem; font-size: 0.85rem; }
+.gs-rate__score { border-radius: 14px; transition: box-shadow 0.2s; }
+.gs-rate__score.is-focus { box-shadow: 0 0 0 3px #46d369; }
+@media (max-width: 420px) { .gs-rate__unseen .gs-btn { font-size: 0.78rem; } }
+/* Notes : sur deux lignes tant que la colonne est étroite (tablette), pour
+   des boutons d'au moins 48 px sous le doigt. */
+@media (max-width: 1100px) {
+  .gs-rate__score .bf-score__grid { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.4rem; }
+  .gs-rate__score .bf-score__grid button { min-height: 48px; font-size: 1rem; }
+}
+.gs-tour__title { font-size: clamp(1.8rem, 5vw, 2.6rem); font-weight: 900; margin: 0 0 0.4rem; }
+.gs-tour__list { list-style: none; margin: 1.5rem 0 0; padding: 0; display: grid; gap: 0.9rem; }
+.gs-tour__list li { display: flex; align-items: center; gap: 1rem; padding: 1rem; border-radius: 16px; background: rgba(255,255,255,0.06); font-size: 1.05rem; line-height: 1.35; }
+.gs-tour__list strong { display: block; font-size: 1.1rem; }
+.gs-tour__list .gs-tour__icon { font-size: 1.8rem; margin: 0; }
+/* Téléphone : affiche plus petite pour garder les notes et « Pas vu » à
+   l'écran sans faire défiler. */
+@media (max-width: 600px) {
+  .gs-rate__poster { width: auto; height: min(170px, 24svh); max-width: none; }
+  .gs-rate { gap: 0.6rem; padding-top: 0.5rem; }
+  .gs-rate__info .gs-title { font-size: 1.35rem; margin: 0.1rem 0 0.2rem; }
+  .gs-critique__intro { display: none; }
+  .gs-critique { padding-top: 0.5rem; }
+  .gs-rate__unseen { margin-top: 0.6rem; }
+}
+.gs-rate__score.is-focus { box-shadow: 0 0 0 3px #46d369, 0 0 24px rgba(70, 211, 105, 0.45); background: rgba(70, 211, 105, 0.12); animation: gs-pulse 0.5s ease 2; }
+@keyframes gs-pulse { 50% { transform: scale(1.03); } }

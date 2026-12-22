@@ -1601,3 +1601,22 @@ textarea {
   body { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
   .cinema-toast { bottom: calc(76px + env(safe-area-inset-bottom)) !important; }
 }
+
+/* Cartes à swiper (Critiquer, notation des invités) */
+.swipe-card { position: relative; will-change: transform; user-select: none; -webkit-user-select: none; }
+.swipe-card img { -webkit-user-drag: none; pointer-events: none; }
+.swipe-stamp {
+  position: absolute; z-index: 20; padding: 0.45rem 0.9rem; border: 3px solid currentColor; border-radius: 0.75rem;
+  background: rgba(0, 0, 0, 0.55); font-size: 1.35rem; font-weight: 900; letter-spacing: 0.02em; text-transform: uppercase;
+  pointer-events: none; white-space: nowrap;
+}
+.swipe-stamp--right { top: 1.25rem; left: 1.25rem; transform: rotate(-12deg); }
+.swipe-stamp--left { top: 1.25rem; right: 1.25rem; transform: rotate(12deg); }
+.swipe-stamp--up { bottom: 40%; left: 50%; transform: translateX(-50%); }
+.swipe-stamp--down { top: 30%; left: 50%; transform: translateX(-50%); }
+.swipe-stamp--seen { color: #46d369; }
+.swipe-stamp--skip { color: #e5e5e5; }
+.swipe-stamp--want { color: #f5c518; }
+.swipe-stamp--no { color: #ff5a5f; }
+.swipe-hint { display: flex; justify-content: center; gap: 0.9rem; flex-wrap: wrap; margin-top: 0.5rem; font-size: 0.72rem; color: rgba(255, 255, 255, 0.5); }
+@media (hover: hover) and (pointer: fine) { .swipe-hint--touch { display: none; } }

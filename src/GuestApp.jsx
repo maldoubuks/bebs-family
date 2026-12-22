@@ -17,6 +17,7 @@ import {
   WatchOfferList, getWatchUrl, normalizePlatformName, fetchTmdbItem
 } from './App.jsx';
 import './guest.css';
+import { SwipeCard } from './swipe.jsx';
 
 const IS_LOCAL = import.meta.env.DEV && new URLSearchParams(window.location.search).has('local');
 const ONBOARDING_COUNT = 15;
@@ -39,6 +40,8 @@ const overlay = (item, review) => {
     statut: review?.statut === 'vu' ? 'vu' : 'pas_vu',
     scoreMalo: typeof review?.scoreA === 'number' ? review.scoreA : null,
     scoreMomo: typeof review?.scoreB === 'number' ? review.scoreB : null,
+    envieMalo: review?.envie || null,
+    envieMomo: review?.envie || null,
     reviewed: Boolean(review)
   };
 };
@@ -169,7 +172,7 @@ function Typewriter({ lines, speed = 32, onDone, className = '' }) {
       }
       return undefined;
     }
-    const pause = full[shown - 1] === '\n' ? 420 : /[.!?…]/.test(full[shown - 1] || '') ? 180 : speed;
+    const pause = full[shown - 1] === '\n' ? 260 : /[.!?…]/.test(full[shown - 1] || '') ? 120 : speed;
     const timer = setTimeout(() => setShown((n) => n + 1), pause);
     return () => clearTimeout(timer);
   }, [shown, full, speed, onDone]);
@@ -342,10 +345,28 @@ export default function GuestApp({ token }) {
     return pickOnboardingTitles(catalog.filter((item) => !item.addedByGuest));
   }, [catalog, space?.onboardingIds]);
 
+  // Leurs goûts au-delà du moteur : proche de leurs coups de cœur, pas de
+  // dessins animés pour enfants ni de super-héros s'ils n'en aiment pas (avec
+  // des notes toutes hautes, le moteur seul ne les écarte pas). Sert à
+  // l'accueil et à « Ce soir ».
+  const taste = useMemo(() => {
+    const loved = catalog.filter((item) => item.statut === 'vu' && Math.max(item.scoreMalo ?? 0, item.scoreMomo ?? 0) >= 9);
+    const affinity = affinityWith(loved);
+    const kidsText = (item) => /kids|animation|enfant/i.test((item.genres || []).join(' '));
+    const likesAnimation = loved.some(kidsText);
+    const likesSuperheroes = loved.some(isSuperhero);
+    return {
+      ok: (item) => item.envieMalo !== 'non'
+        && (likesAnimation || !kidsText(item) || (item.type !== 'Série' && Number(item.tmdbVote) >= 7.5)),
+      bonus: (item) => affinity(item) * 1.5 + Math.log10(votes(item) + 1) * 0.6
+        - (isSuperhero(item) && !likesSuperheroes ? 8 : 0) + (item.envieMalo === 'oui' ? 6 : 0)
+    };
+  }, [catalog]);
+
   const home = useMemo(() => {
     const ranked = catalog
-      .filter((item) => item.statut !== 'vu' && onPlatforms(item, platforms) && !isFlop(item))
-      .map((item) => ({ ...item, match: matchScore(item, profile) }))
+      .filter((item) => item.statut !== 'vu' && onPlatforms(item, platforms) && !isFlop(item) && taste.ok(item))
+      .map((item) => ({ ...item, match: matchScore(item, profile) + taste.bonus(item) }))
       .sort((a, b) => b.match - a.match);
     const shown = new Set();
     const take = (list, limit = 12) => {
@@ -505,7 +526,7 @@ export default function GuestApp({ token }) {
           <Critique catalog={catalog} profile={profile} reviews={reviews} people={people} favoriteIds={space.favoriteIds} onReview={saveReview} go={go} />
         )}
         {nav.view === 'tonight' && (
-          <Tonight nav={nav} go={go} back={back} catalog={catalog} profile={profile} platforms={platforms} onOpen={openItem} />
+          <Tonight nav={nav} go={go} back={back} catalog={catalog} profile={profile} platforms={platforms} taste={taste} onOpen={openItem} />
         )}
         {nav.view === 'search' && (
           <SearchView catalog={catalog} token={token} local={localRef.current} onOpen={openItem} notify={notify} onAdded={(item) => setGuestItems((prev) => (prev.some((p) => p.id === item.id) ? prev : [...prev, item]))} />
@@ -548,7 +569,7 @@ function Intro({ space, people, onDone }) {
   const toggle = (id) => setChosen((prev) => (prev.includes(id) ? prev.filter((p) => p !== id) : [...prev, id]));
   // Le bouton ne doit pas attendre la fin du texte animé (≈ 8 s).
   useEffect(() => {
-    const timer = setTimeout(() => setTyped(true), 1500);
+    const timer = setTimeout(() => setTyped(true), 900);
     return () => clearTimeout(timer);
   }, []);
 
@@ -568,12 +589,11 @@ function Intro({ space, people, onDone }) {
           <Typewriter
             className="gs-intro__text"
             onDone={() => setTyped(true)}
+            speed={22}
             lines={[
               `Salut ${names} 👋`,
-              'Bienvenue dans votre ciné à vous.',
-              'Ici, une seule question : qu’est-ce qu’on regarde ce soir ?',
-              'Pour bien vous répondre, on doit d’abord apprendre vos goûts.',
-              'Deux minutes, promis.'
+              'Votre ciné à vous : on vous dit quoi regarder ce soir.',
+              'Deux minutes pour apprendre vos goûts.'
             ]}
           />
           <div className={`gs-intro__cta ${typed ? 'is-visible' : ''}`}>
@@ -623,11 +643,12 @@ function Intro({ space, people, onDone }) {
 // Utilisée à l'inscription et dans « Critiquer ».
 function RateCard({ item, review, onReview, onNext }) {
   const [score, setScore] = useState(coupleScore(review));
+  const [focusScore, setFocusScore] = useState(false);
   const advanceRef = useRef(null);
   useEffect(() => () => clearTimeout(advanceRef.current), []);
 
-  const markNotSeen = () => {
-    onReview(item.id, { statut: 'pas_vu', scoreA: null, scoreB: null });
+  const markNotSeen = (envie = null) => {
+    onReview(item.id, { statut: 'pas_vu', scoreA: null, scoreB: null, envie });
     onNext();
   };
   const pick = (value) => {
@@ -636,9 +657,17 @@ function RateCard({ item, review, onReview, onNext }) {
     clearTimeout(advanceRef.current);
     advanceRef.current = setTimeout(onNext, 450);
   };
+  const onSwipe = (dir) => {
+    if (dir === 'right') {
+      setFocusScore(true);
+      window.setTimeout(() => setFocusScore(false), 1400);
+    } else if (dir === 'up') markNotSeen('oui');
+    else if (dir === 'down') markNotSeen('non');
+    else markNotSeen(null);
+  };
 
   return (
-    <div className="gs-rate">
+    <SwipeCard className="gs-rate" onSwipe={onSwipe} keep={['right']}>
       <div className="gs-rate__poster">
         {item.posterUrl && <img src={item.posterUrl} alt="" />}
       </div>
@@ -646,10 +675,17 @@ function RateCard({ item, review, onReview, onNext }) {
         <p className="gs-kicker">{item.type} • {item.annee}</p>
         <h1 className="gs-title">{item.titre}</h1>
         <p className="gs-muted">Vu ? Votre note sur 10</p>
-        <ScoreButtons value={score} onPick={(value) => value !== null && pick(value)} />
-        <button type="button" className="gs-btn gs-btn--ghost gs-btn--big gs-rate__notseen" onClick={markNotSeen}>Pas vu</button>
+        <div className={focusScore ? 'gs-rate__score is-focus' : 'gs-rate__score'}>
+          <ScoreButtons value={score} onPick={(value) => value !== null && pick(value)} />
+        </div>
+        <div className="gs-rate__unseen">
+          <button type="button" className="gs-btn gs-btn--ghost" onClick={() => markNotSeen('oui')}>👀 Envie de le voir</button>
+          <button type="button" className="gs-btn gs-btn--ghost" onClick={() => markNotSeen(null)}>Pas vu</button>
+          <button type="button" className="gs-btn gs-btn--ghost" onClick={() => markNotSeen('non')}>🙅 Pas pour nous</button>
+        </div>
+        <p className="swipe-hint swipe-hint--touch">Glissez : → vu · ← pas vu · ↑ envie · ↓ pas pour nous</p>
       </div>
-    </div>
+    </SwipeCard>
   );
 }
 
@@ -775,11 +811,14 @@ function Favorites({ catalog, people, onboarding, onDone, onBack }) {
     setBusy(false);
   };
 
-  const Tile = ({ choice }) => {
+  // Une fonction, pas un composant défini ici : sinon chaque tap remonte
+  // toutes les tuiles et recharge leurs affiches.
+  const tile = (choice) => {
     const picked = isPicked(choice.key);
     const full = !picked && selected.length >= MAX_FAVORITES;
     return (
       <button
+        key={choice.key}
         type="button"
         className={`gs-fav ${picked ? 'is-picked' : ''}`}
         aria-pressed={picked}
@@ -828,8 +867,8 @@ function Favorites({ catalog, people, onboarding, onDone, onBack }) {
 
         {searching ? (
           <div className="gs-favs__grid">
-            {localHits.map((item) => <Tile key={item.id} choice={asChoice(item)} />)}
-            {remote.map((choice) => <Tile key={choice.key} choice={choice} />)}
+            {localHits.map((item) => tile(asChoice(item)))}
+            {remote.map((choice) => tile(choice))}
             {!localHits.length && !remote.length && <p className="gs-muted">Aucun résultat.</p>}
           </div>
         ) : (
@@ -837,7 +876,7 @@ function Favorites({ catalog, people, onboarding, onDone, onBack }) {
             <h2 className="gs-subtitle">Quelques idées</h2>
             <div className="gs-favs__grid">
               {classics === null && <div className="gs-spinner" aria-label="Chargement" />}
-              {(classics || []).map((choice) => <Tile key={choice.key} choice={choice} />)}
+              {(classics || []).map((choice) => tile(choice))}
             </div>
           </>
         )}
@@ -869,7 +908,7 @@ function Critique({ catalog, profile, reviews, people, favoriteIds, onReview, go
       <div className="gs-critique__head">
         <div>
           <h1 className="gs-title">Critiquer</h1>
-          <p className="gs-muted">Des titres choisis d’après vos goûts. Chaque note affine vos idées. {rated} titre{rated > 1 ? 's' : ''} noté{rated > 1 ? 's' : ''}.</p>
+          <p className="gs-muted gs-critique__intro">Des titres choisis d’après vos goûts. Chaque note affine vos idées. {rated} titre{rated > 1 ? 's' : ''} noté{rated > 1 ? 's' : ''}.</p>
         </div>
         {current && <button type="button" className="gs-link" onClick={() => setIndex((i) => i + 1)}>Passer</button>}
       </div>
@@ -889,76 +928,34 @@ function Critique({ catalog, profile, reviews, people, favoriteIds, onReview, go
 }
 
 // ---------------------------------------------------------------------------
-const TOUR_STEPS = (people, ratedCount) => [
-  {
-    icon: '🧠',
-    lines: [
-      ratedCount ? `Merci ! ${ratedCount} titre${ratedCount > 1 ? 's' : ''} noté${ratedCount > 1 ? 's' : ''}.` : 'Merci !',
-      'Pourquoi ces notes ?',
-      'Chaque note nous dit ce que vous aimez : les genres, les acteurs, les réalisateurs.',
-      `Plus vous notez, plus les idées collent à ${people.join(' & ')}.`
-    ]
-  },
-  {
-    icon: '🏠',
-    lines: [
-      'L’accueil, c’est pour vous.',
-      'Des rangées choisies selon vos goûts, uniquement sur vos plateformes.',
-      'Rien de ce que vous avez déjà vu.'
-    ]
-  },
-  {
-    icon: '🌙',
-    lines: [
-      'Ce soir, vous ne savez pas quoi regarder ?',
-      'Trois questions : film ou série, l’envie du moment, le temps que vous avez.',
-      'Et on vous donne 3 idées.'
-    ]
-  },
-  {
-    icon: '🔍',
-    lines: [
-      'Un titre en tête ?',
-      'Cherchez-le, dites si vous l’avez vu, notez-le sur 10.',
-      'Chaque note rend l’app un peu plus maligne.'
-    ]
-  }
-];
 
+// Après la notation : un seul écran qui résume l'app, lisible d'un coup
+// d'œil (l'ancienne visite en 4 écrans animés était trop longue).
 function Tour({ space, people, ratedCount, onDone }) {
-  const steps = TOUR_STEPS(people, ratedCount);
-  const [step, setStep] = useState(0);
-  const [typed, setTyped] = useState(false);
-  useEffect(() => {
-    const onPop = () => setStep((s) => Math.max(0, s - 1));
-    window.addEventListener('popstate', onPop);
-    return () => window.removeEventListener('popstate', onPop);
-  }, []);
-  const next = () => {
-    if (step + 1 >= steps.length) {
-      onDone();
-      return;
-    }
-    window.history.pushState({ gs: { view: 'home' } }, '');
-    setTyped(false);
-    setStep(step + 1);
-  };
-  const current = steps[step];
+  const rows = [
+    { icon: '🏠', title: 'Accueil', text: 'Des idées choisies pour vous, sur vos plateformes.' },
+    { icon: '🌙', title: 'Ce soir', text: 'Trois questions, trois idées pour la soirée.' },
+    { icon: '⭐', title: 'Critiquer', text: 'Notez ce que vous avez vu : les idées s’affinent.' }
+  ];
   return (
     <div className="gs-root gs-intro gs-tour">
       <div className="gs-intro__glow" aria-hidden="true" />
-      <div className="gs-intro__inner" key={step}>
-        <div className="gs-tour__icon" aria-hidden="true">{current.icon}</div>
-        <Typewriter className="gs-intro__text" lines={current.lines} onDone={() => setTyped(true)} />
+      <div className="gs-intro__inner">
+        <h1 className="gs-tour__title">
+          {ratedCount ? `Merci ! ${ratedCount} titre${ratedCount > 1 ? 's' : ''} noté${ratedCount > 1 ? 's' : ''}.` : 'Merci !'}
+        </h1>
+        <p className="gs-muted">Voici votre ciné, {people.join(' & ')} :</p>
+        <ul className="gs-tour__list">
+          {rows.map((row) => (
+            <li key={row.title}>
+              <span className="gs-tour__icon" aria-hidden="true">{row.icon}</span>
+              <span><strong>{row.title}</strong>{row.text}</span>
+            </li>
+          ))}
+        </ul>
       </div>
       <div className="gs-tour__foot">
-        <div className="gs-dots" aria-label={`Étape ${step + 1} sur ${steps.length}`}>
-          {steps.map((_, i) => <span key={i} className={i === step ? 'is-active' : ''} />)}
-        </div>
-        <button type="button" className={`gs-btn gs-btn--primary gs-btn--big ${typed ? '' : 'is-waiting'}`} onClick={next}>
-          {step + 1 >= steps.length ? 'Découvrir notre accueil' : 'Suivant'}
-        </button>
-        {step + 1 < steps.length && <button type="button" className="gs-link" onClick={onDone}>Passer la visite</button>}
+        <button type="button" className="gs-btn gs-btn--primary gs-btn--big" onClick={onDone}>Découvrir notre accueil</button>
       </div>
       <span className="gs-sr">{space?.name}</span>
     </div>
@@ -1029,7 +1026,7 @@ const TIME_OPTIONS = [
   { value: 'any', emoji: '🍿', label: 'On a le temps' }
 ];
 
-function Tonight({ nav, go, back, catalog, profile, platforms, onOpen }) {
+function Tonight({ nav, go, back, catalog, profile, platforms, taste, onOpen }) {
   const step = nav.step || 0;
   const answers = nav.answers || {};
   const [more, setMore] = useState(false);
@@ -1041,17 +1038,26 @@ function Tonight({ nav, go, back, catalog, profile, platforms, onOpen }) {
     go({ view: 'tonight', step: nextStep, answers: nextAnswers });
   };
 
-  const results = useMemo(() => {
-    if (step < 3) return [];
+  // Si rien ne colle à toutes les réponses, on relâche d'abord la durée, puis
+  // l'envie, plutôt que de laisser l'écran vide (et on le dit).
+  const { results, relaxed } = useMemo(() => {
+    if (step < 3) return { results: [], relaxed: null };
     const moods = answers.mood && answers.mood !== 'any' ? [answers.mood] : [];
-    const candidates = catalog.filter((item) => {
-      if (item.statut === 'vu' || !onPlatforms(item, platforms) || isFlop(item)) return false;
+    const build = ({ useTime = true, useMood = true } = {}) => catalog.filter((item) => {
+      if (item.statut === 'vu' || !onPlatforms(item, platforms) || isFlop(item) || !taste.ok(item)) return false;
       if (answers.format === 'film' && item.type === 'Série') return false;
       if (answers.format === 'serie' && item.type !== 'Série') return false;
-      if (answers.time === 'short' && item.type !== 'Série' && Number(item.dureeMin) > 105) return false;
-      return fitsMoods(item, moods);
-    }).map((item) => ({ ...item, tonight: scoreTonight(item, profile, moods) }));
-    return candidates.length ? pickTonight(candidates, profile) : [];
+      if (useTime && answers.time === 'short' && item.type !== 'Série' && Number(item.dureeMin) > 105) return false;
+      return useMood ? fitsMoods(item, moods) : true;
+    }).map((item) => {
+      const tonight = scoreTonight(item, profile, moods);
+      return { ...item, tonight: { ...tonight, total: tonight.total + taste.bonus(item) } };
+    });
+    let candidates = build();
+    let relaxedWhat = null;
+    if (!candidates.length && answers.time === 'short') { candidates = build({ useTime: false }); relaxedWhat = 'time'; }
+    if (!candidates.length && moods.length) { candidates = build({ useTime: false, useMood: false }); relaxedWhat = 'mood'; }
+    return { results: candidates.length ? pickTonight(candidates, profile) : [], relaxed: candidates.length ? relaxedWhat : null };
     // Calculé une fois par série de réponses : une nouvelle note ne doit pas
     // rebattre les idées sous leurs yeux.
   }, [step, answers, platforms]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1104,6 +1110,13 @@ function Tonight({ nav, go, back, catalog, profile, platforms, onOpen }) {
         <button type="button" className="gs-link" onClick={() => go({ view: 'tonight', step: 0 })}>Recommencer</button>
       </div>
       <h1 className="gs-title">Nos idées pour ce soir</h1>
+      {relaxed && top.length > 0 && (
+        <p className="gs-muted">
+          {relaxed === 'time'
+            ? 'Rien d’assez court pour cette envie : voici les plus proches, un peu plus longs.'
+            : 'Rien pour cette envie sur vos plateformes : voici nos meilleures idées pour vous.'}
+        </p>
+      )}
       {!top.length && (
         <div className="gs-card gs-empty">
           <p>Rien ne colle à toutes vos réponses sur vos plateformes.</p>

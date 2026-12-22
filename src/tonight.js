@@ -378,6 +378,9 @@ export const fitsMoods = (item, moodValues) => {
   if (item.matchedMood && moodValues.includes(item.matchedMood)
     && (!TONIGHT_MOOD_MAP[item.matchedMood]?.isComedy || isComedy(item))) return true;
   const text = genreText(item);
+  // « Histoire vraie » : les mots-clés TMDB du catalogue le disent (82 titres),
+  // sans appel réseau (l'espace invité n'interroge pas TMDB pour ça).
+  if (moodValues.includes('true_story') && /true story|biograph|biopic|real event/.test(keywordText(item))) return true;
   return moodValues.some((value) => {
     const mood = TONIGHT_MOOD_MAP[value];
     if (!mood?.match) return false;

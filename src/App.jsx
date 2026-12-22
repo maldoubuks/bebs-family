@@ -140,6 +140,7 @@ async function fetchAllocineRating(title, year, mediaType) {
 
 import { auth, db, appId } from './firebase.js';
 import { OwnerSpaces, useOwnerDevice } from './OwnerSpaces.jsx';
+import { SwipeCard } from './swipe.jsx';
 
 // ============================================================================
 // 2. CONSTANTES, BARÈME & RÉFÉRENTIELS STYLE CINÉFAMILLE
@@ -1138,6 +1139,14 @@ function searchWhereLabel(item, myPlatforms) {
   return { tone: 'muted', text: 'Pas dispo en streaming en France' };
 }
 
+// Plateformes où le titre se regarde sans payer en plus (abonnement, gratuit,
+// pub). Les filtres et compteurs n'utilisent que celles-ci : un film seulement
+// en location sur Apple TV ne compte pas comme « dispo sur Apple TV+ ».
+function getStreamingProviders(item) {
+  const availability = item?.disponibilite;
+  return ['included', 'free', 'ads'].flatMap((category) => availability?.[category] || []);
+}
+
 function getAvailabilityProviders(item) {
   const availability = item?.disponibilite;
   return ['included', 'free', 'ads', 'rent', 'buy'].flatMap((category) => availability?.[category] || []);
@@ -1460,7 +1469,7 @@ function CinemaRail({ title, items, onSelect, dark = false }) {
             <button
               type="button"
               onClick={() => onSelect(item)}
-              className={`mt-2 line-clamp-1 text-left text-sm font-bold hover:text-[#E06A48] ${
+              className={`mt-2 line-clamp-1 block w-full text-left text-sm font-bold hover:text-[#E06A48] ${
                 dark ? 'text-white' : 'text-[#2B2620]'
               }`}
             >
@@ -1928,7 +1937,7 @@ export default function App() {
   const applyGlobalFilters = (list, { ignorePlatforms = false } = {}) => {
     return list.filter((item) => {
       if (!ignorePlatforms && onlyMyPlatforms && myPlatforms.length > 0) {
-        const hasMatch = getAvailabilityProviders(item).some((provider) =>
+        const hasMatch = getStreamingProviders(item).some((provider) =>
           myPlatforms.some((platform) => normalizePlatformName(provider.name).toLowerCase() === platform.toLowerCase())
         );
         if (!hasMatch) return false;
@@ -2105,7 +2114,7 @@ export default function App() {
               const full = await fetchFullTmdbItem(candidate.id, candidate.media_type, key);
               if (!full || !hasNoCostOffer(full)) continue;
               if (custom?.onlyMine && myPlatforms.length > 0) {
-                const onMine = getAvailabilityProviders(full).some((provider) =>
+                const onMine = getStreamingProviders(full).some((provider) =>
                   myPlatforms.includes(normalizePlatformName(provider.name))
                 );
                 if (!onMine) continue;
@@ -2205,8 +2214,13 @@ export default function App() {
     const seeds = catalog
       .map((item) => ({ item, score: best(item), ref: String(item.id).match(/^tmdb-(movie|tv)-(\d+)$/) }))
       .filter((entry) => entry.ref && entry.score >= 8)
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 30);
+      // Variés : tirés au hasard parmi les coups de cœur (les documentaires
+      // donnent des recommandations sans rapport), pour ne pas repartir
+      // toujours des mêmes titres déjà exploités.
+      .filter((entry) => !(entry.item.genres || []).some((g) => /documentaire/i.test(g)))
+      .map((entry) => ({ ...entry, order: entry.score + Math.random() * 3 }))
+      .sort((a, b) => b.order - a.order)
+      .slice(0, 45);
     if (seeds.length === 0) {
       notify('Notez d’abord quelques films que vous avez adorés (8/10 et plus) dans Critiquer.');
       return;
@@ -2225,17 +2239,28 @@ export default function App() {
       await Promise.all(seeds.map(async ({ item, score, ref }) => {
         const [, mediaType, tmdbId] = ref;
         try {
-          const response = await fetch(`https://api.themoviedb.org/3/${mediaType}/${tmdbId}/recommendations?api_key=${key}&language=fr-FR&page=1`);
-          if (!response.ok) return;
-          const data = await response.json();
-          (data.results || []).forEach((entry, rank) => {
+          const pages = await Promise.all([1, 2].map(async (page) => {
+            const response = await fetch(`https://api.themoviedb.org/3/${mediaType}/${tmdbId}/recommendations?api_key=${key}&language=fr-FR&page=${page}`);
+            return response.ok ? (await response.json()).results || [] : [];
+          }));
+          pages.flat().forEach((entry, rank) => {
             const type = entry.media_type || mediaType;
             if (type !== 'movie' && type !== 'tv') return;
             const docId = `tmdb-${type}-${entry.id}`;
             const title = (entry.title || entry.name || '').toLowerCase().trim();
             if (!title || existingIds.has(docId) || existingTitles.has(title)) return;
             if (!isEligibleTmdbCandidate({ ...entry, media_type: type })) return;
-            const current = pool.get(docId) || { entry: { ...entry, media_type: type }, weight: 0, because: [] };
+            // Les recommandations TMDB sont bruyantes : assez d'avis et une
+            // bonne note, et pas de dessin animé ni de documentaire si le
+            // coup de cœur n'en est pas un.
+            if ((entry.vote_count || 0) < (type === 'movie' ? 150 : 40) || (entry.vote_average || 0) < 6.4) return;
+            const seedGenres = (item.genres || []).join(' ').toLowerCase();
+            const ids = entry.genre_ids || [];
+            if (ids.includes(16) && !/animation/.test(seedGenres)) return;
+            if (ids.includes(99) && !/documentaire/.test(seedGenres)) return;
+            if (ids.includes(10762)) return;
+            const current = pool.get(docId) || { entry: { ...entry, media_type: type }, weight: 0, because: [], seeds: 0 };
+            current.seeds = (current.seeds || 0) + 1;
             // Plus le film source est aimé et plus la reco est haute, plus elle compte.
             current.weight += (score - 7) * (1 - rank / 40);
             if (current.because.length < 2) current.because.push(item.titre);
@@ -2290,7 +2315,8 @@ export default function App() {
             if (taste < -3) continue;
             // Vos goûts d'abord : le soutien des recommandations TMDB est plafonné
             // pour qu'une série très « recommandée » ne passe pas devant.
-            scored.push({ docId, full, info, total: taste * 1.5 + Math.min(info.weight, 3) });
+            // Recommandé par plusieurs coups de cœur : signal bien plus fiable.
+            scored.push({ docId, full, info, total: taste * 1.5 + Math.min(info.weight, 3) + Math.min((info.seeds || 1) - 1, 3) * 1.5 });
           } catch (err) {
             console.error(`Unable to check ${docId}:`, err);
           }
@@ -2742,12 +2768,9 @@ export default function App() {
   // --------------------------------------------------------------------------
   // F. LISTES FILTRÉES POUR CATALOGUE & CALIBRATION
   // --------------------------------------------------------------------------
-  const catalogueList = useMemo(() => {
-    // Une plateforme choisie à la main (même hors abonnements) l'emporte sur
-    // le filtre « mes abonnements ».
-    const base = applyGlobalFilters(enrichedCatalog, { ignorePlatforms: platformFilters.length > 0 });
-    return base
-      .filter((item) => {
+  // Un seul jeu de règles pour la liste ET les compteurs des plateformes :
+  // le chiffre sur une pastille est exactement ce qu'on verra en la touchant.
+  const matchesCatalogFilters = (item, { skipPlatform = false } = {}) => {
         if (catalogTypeFilter !== 'ALL' && item.type !== catalogTypeFilter) return false;
         if (statusFilter === 'pas_vu' && item.statut !== 'pas_vu') return false;
         if (statusFilter === 'vu' && item.statut !== 'vu') return false;
@@ -2757,8 +2780,9 @@ export default function App() {
         if (availabilityFilter === 'available' && !hasNoCostOffer(item)) return false;
         if (availabilityFilter === 'unchecked' && item.disponibilite?.verified) return false;
         if (
+          !skipPlatform &&
           platformFilters.length > 0 &&
-          !getAvailabilityProviders(item).some((provider) => platformFilters.includes(normalizePlatformName(provider.name)))
+          !getStreamingProviders(item).some((provider) => platformFilters.includes(normalizePlatformName(provider.name)))
         ) return false;
         if (searchQuery.trim()) {
           const q = searchQuery.toLowerCase();
@@ -2769,7 +2793,14 @@ export default function App() {
           if (!inTitle && !inGenres && !inCast && !inPlats) return false;
         }
         return true;
-      })
+  };
+
+  const catalogueList = useMemo(() => {
+    // Une plateforme choisie à la main (même hors abonnements) l'emporte sur
+    // le filtre « mes abonnements ».
+    const base = applyGlobalFilters(enrichedCatalog, { ignorePlatforms: platformFilters.length > 0 });
+    return base
+      .filter((item) => matchesCatalogFilters(item))
       .sort((a, b) => {
         if (sortBy === 'unseen') {
           if (a.statut !== b.statut) return a.statut === 'pas_vu' ? -1 : 1;
@@ -2788,10 +2819,7 @@ export default function App() {
     const counts = new Map();
     const logos = new Map();
     applyGlobalFilters(enrichedCatalog, { ignorePlatforms: true })
-      .filter(hasNoCostOffer)
-      .filter((item) => catalogTypeFilter === 'ALL' || item.type === catalogTypeFilter)
-      .filter((item) => statusFilter !== 'pas_vu' || item.statut === 'pas_vu')
-      .filter((item) => statusFilter !== 'vu' || item.statut === 'vu')
+      .filter((item) => matchesCatalogFilters(item, { skipPlatform: true }))
       .forEach((item) => {
         const seenHere = new Set();
         ['included', 'free', 'ads'].flatMap((category) => item.disponibilite?.[category] || [])
@@ -2812,12 +2840,12 @@ export default function App() {
       .filter((option) => known.includes(option.name) || option.count > 0)
       .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
     return { mine, others };
-  }, [enrichedCatalog, myPlatforms, excludedTags, catalogTypeFilter, statusFilter]);
+  }, [enrichedCatalog, myPlatforms, excludedTags, catalogTypeFilter, statusFilter, availabilityFilter, searchQuery]);
 
   const homepageRails = useMemo(() => {
     const availableCatalog = enrichedCatalog
       .filter(hasNoCostOffer)
-      .filter((item) => getAvailabilityProviders(item).some((provider) =>
+      .filter((item) => getStreamingProviders(item).some((provider) =>
         myPlatforms.includes(normalizePlatformName(provider.name))
       ));
     // Téléréalité, talk-shows, infos : jamais recommandés.
@@ -4868,7 +4896,7 @@ export default function App() {
                         setSkippedIds([]);
                         setLastReview(null);
                       }}
-                      className={`flex items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1.5 py-1.5 text-[11px] font-extrabold transition sm:gap-1.5 sm:px-3 sm:text-xs ${
+                      className={`flex min-h-[40px] items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1.5 py-1.5 text-[11px] font-extrabold transition sm:gap-1.5 sm:px-3 sm:text-xs ${
                         active
                           ? 'bg-[#C85A32] text-white shadow-2xs'
                           : 'text-[#5C544B] hover:text-[#2B2620]'
@@ -4884,8 +4912,17 @@ export default function App() {
 
 
             {currentSwipeCard ? (
-              <div
+              <SwipeCard
                 ref={swipeCardRef}
+                key={currentSwipeCard.id}
+                disabled={swipeStep !== 'ask'}
+                keep={['right']}
+                onSwipe={(dir) => {
+                  if (dir === 'right') enterRateStep();
+                  else if (dir === 'up') handleMarkNotSeen('oui');
+                  else if (dir === 'down') handleMarkNotSeen('non');
+                  else handleMarkNotSeen(null);
+                }}
                 style={swipeCardHeight ? { minHeight: `${swipeCardHeight}px` } : undefined}
                 className="bf-swipe-card flex flex-col overflow-hidden rounded-3xl border border-[#E8DFD3] bg-white shadow-lg"
               >
@@ -4949,8 +4986,10 @@ export default function App() {
                         ? 'Vous l’avez déjà vu ?'
                         : voterMode === 'both' ? 'Votre note' : voterMode === 'malo' ? 'Note de Malo' : 'Note de Momo'}
                     </span>
-                    {swipeStep !== 'ask' && (
+                    {swipeStep !== 'ask' ? (
                       <span className="text-[11px] font-bold text-[#8a8a8a]">Un clic suffit</span>
+                    ) : (
+                      <span className="swipe-hint swipe-hint--touch !mt-0 text-[11px]">ou glissez → ← ↑ ↓</span>
                     )}
                   </div>
                   <div className={`bf-rate-area ${swipeStep === 'ask' ? '' : 'bf-rate-area--rate'}`}>
@@ -4997,7 +5036,7 @@ export default function App() {
                     )}
                   </div>
                 </div>
-              </div>
+              </SwipeCard>
             ) : (
               <div className="rounded-3xl border border-[#E8DFD3] bg-white p-10 text-center">
                 <Sparkles className="mx-auto h-10 w-10 text-[#C85A32]" />
