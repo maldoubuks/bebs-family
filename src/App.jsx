@@ -259,13 +259,16 @@ function normalizePlatformName(providerName) {
   return String(providerName).trim();
 }
 
-const MINIMUM_RELEASE_YEAR = 1990;
+// Rien d'avant 1995 dans les propositions (pour nous comme pour les invités).
+// Les titres déjà vus et notés restent visibles à partir de 1990.
+const MINIMUM_RELEASE_YEAR = 1995;
+const MINIMUM_SEEN_YEAR = 1990;
 const MINIMUM_TMDB_RATING = 6;
 
 function hasModernRelease(item) {
   const date = item?.release_date || item?.first_air_date || '';
   const year = Number(item?.annee ?? date.slice(0, 4));
-  return Number.isInteger(year) && year >= MINIMUM_RELEASE_YEAR;
+  return Number.isInteger(year) && year >= (item?.statut === 'vu' ? MINIMUM_SEEN_YEAR : MINIMUM_RELEASE_YEAR);
 }
 
 function hasCommunityQuality(item) {

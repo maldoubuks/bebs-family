@@ -332,8 +332,11 @@ export default function GuestApp({ token }) {
   const catalog = useMemo(() => {
     const ownerTmdb = new Set(ownerItems.map((item) => `${item.tmdbMediaType}-${item.tmdbId}`));
     const mine = guestItems.filter((item) => !ownerTmdb.has(`${item.tmdbMediaType}-${item.tmdbId}`));
-    return [...ownerItems.filter(isEligibleCatalogItem), ...mine.map((item) => ({ ...item, addedByGuest: true }))]
-      .map((item) => overlay(item, reviews[item.id]));
+    // Le filtre (année, qualité) se juge sur ce que l'invité a vu, pas sur nos notes.
+    return [
+      ...ownerItems.map((item) => overlay(item, reviews[item.id])).filter(isEligibleCatalogItem),
+      ...mine.map((item) => overlay({ ...item, addedByGuest: true }, reviews[item.id]))
+    ];
   }, [ownerItems, guestItems, reviews]);
 
   const profile = useMemo(() => buildTasteProfile(catalog), [catalog]);
