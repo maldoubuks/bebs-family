@@ -744,7 +744,9 @@ function RateOnboarding({ titles, reviews, people, nav, go, back, onReview, onDo
 // « Vos incontournables » : les films et séries qu'ils ont adorés. Le moteur
 // part de là (au lieu de leur faire noter les titres les plus connus de notre
 // catalogue, qui ne leur ressemblent pas).
-const MAX_FAVORITES = 5;
+// Au moins 5 : c'est le socle des idées proposées ensuite.
+const MIN_FAVORITES = 5;
+const MAX_FAVORITES = 10;
 
 function Favorites({ catalog, people, onboarding, onDone, onBack, initial = [] }) {
   const [query, setQuery] = useState('');
@@ -864,7 +866,7 @@ function Favorites({ catalog, people, onboarding, onDone, onBack, initial = [] }
         <h1 className="gs-title">Vos incontournables</h1>
         <p className="gs-muted">
           Les films et séries que vous avez adorés, ceux qu’on reverrait sans hésiter.
-          Choisissez-en jusqu’à {MAX_FAVORITES} : c’est de là qu’on part pour vous proposer des idées.
+          Choisissez-en au moins {MIN_FAVORITES} (jusqu’à {MAX_FAVORITES}) : c’est de là qu’on part pour vous proposer des idées.
         </p>
 
         {selected.length > 0 && (
@@ -902,8 +904,12 @@ function Favorites({ catalog, people, onboarding, onDone, onBack, initial = [] }
         )}
       </div>
       <div className="gs-onboard__foot">
-        <button type="button" className="gs-btn gs-btn--primary gs-btn--big" disabled={busy} onClick={finish}>
-          {busy ? 'Un instant…' : selected.length ? `Continuer avec ${selected.length} coup${selected.length > 1 ? 's' : ''} de cœur` : 'Passer cette étape'}
+        <button type="button" className="gs-btn gs-btn--primary gs-btn--big" disabled={busy || selected.length < MIN_FAVORITES} onClick={finish}>
+          {busy
+            ? 'Un instant…'
+            : selected.length < MIN_FAVORITES
+              ? `Encore ${MIN_FAVORITES - selected.length} à choisir`
+              : `Continuer avec ${selected.length} coups de cœur`}
         </button>
       </div>
     </div>
