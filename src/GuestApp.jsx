@@ -6,7 +6,7 @@ import { signInAnonymously, onAuthStateChanged } from 'firebase/auth';
 import { collection, onSnapshot, setDoc } from 'firebase/firestore';
 import { Home, Search, Moon, X, ChevronLeft, Play, Plus, Check, Heart, Star } from 'lucide-react';
 import { auth, db, appId } from './firebase.js';
-import { spaceDoc, spaceCol, spaceItemDoc } from './space.js';
+import { spaceDoc, spaceCol, spaceItemDoc, PREVIEW_TOKEN } from './space.js';
 import { ScoreButtons, formatScore } from './scores.jsx';
 import {
   buildTasteProfile, matchScore, tasteReason, isComedy, isFlop,
@@ -241,11 +241,13 @@ export default function GuestApp({ token }) {
   const [loaded, setLoaded] = useState(false);
   const [nav, setNav] = useState({ view: 'home' });
   const [toast, setToast] = useState(null);
-  const localRef = useRef(IS_LOCAL);
+  const preview = token === PREVIEW_TOKEN;
+  // Test local ou aperçu : rien n'est écrit dans la base.
+  const localRef = useRef(IS_LOCAL || preview);
 
   // --- Connexion + données -------------------------------------------------
   useEffect(() => {
-    if (localRef.current) {
+    if (IS_LOCAL) {
       import('./data/bdd_bebs_family.json').then((mod) => {
         // Test local : la copie du vrai catalogue si elle existe, sinon l'exemple.
         let backup = null;
@@ -260,6 +262,16 @@ export default function GuestApp({ token }) {
     signInAnonymously(auth).catch(() => setSpace(null));
     return onAuthStateChanged(auth, setUser);
   }, []);
+
+  // Aperçu : vrai catalogue en lecture seule, espace fictif en mémoire.
+  useEffect(() => {
+    if (!preview || !user) return undefined;
+    setSpace({ name: 'Aperçu', people: ['Testeur'] });
+    return onSnapshot(collection(db, 'artifacts', appId, 'public', 'data', 'bebs-family'), (snap) => {
+      setOwnerItems(snap.docs.map((d) => ({ ...d.data(), id: d.id })));
+      setLoaded(true);
+    }, () => setLoaded(true));
+  }, [preview, user]);
 
   useEffect(() => {
     if (!user || localRef.current) return undefined;
@@ -1402,6 +1414,16 @@ function Detail({ item, people, platforms, profile, back, onReview, review }) {
           <WatchOfferList item={item} />
         </div>
       </div>
+    </div>
+  );
+}
+
+// Bandeau de l'aperçu : rappelle que rien n'est gardé, et permet de repartir de zéro.
+export function PreviewBanner() {
+  return (
+    <div className="gs-preview">
+      <span>Aperçu de test : rien n’est enregistré</span>
+      <button type="button" onClick={() => window.location.replace('/?apercu')}>Recommencer</button>
     </div>
   );
 }

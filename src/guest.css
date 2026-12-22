@@ -254,3 +254,5 @@
 .gs-detail__envie .gs-btn { min-height: 44px; }
 .gs-detail__envie .gs-btn.is-on { border-color: #e50914; background: rgba(229, 9, 20, 0.18); color: #fff; }
 .gs-detail__envie .gs-btn { gap: 0.45rem; }
+.gs-preview { position: fixed; left: 50%; bottom: calc(76px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 200; display: flex; align-items: center; gap: 0.6rem; padding: 0.35rem 0.4rem 0.35rem 0.9rem; border-radius: 999px; background: #f5c518; color: #111; font-size: 0.8rem; font-weight: 700; box-shadow: 0 6px 20px rgba(0,0,0,.5); white-space: nowrap; }
+.gs-preview button { min-height: 36px; padding: 0 0.8rem; border: 0; border-radius: 999px; background: #111; color: #fff; font-weight: 700; cursor: pointer; }

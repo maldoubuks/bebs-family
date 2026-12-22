@@ -5,6 +5,7 @@ import { collection, doc, getDoc, setDoc } from 'firebase/firestore';
 import { db, appId } from './firebase.js';
 
 const TOKEN_KEY = 'bebs_guest_space';
+export const PREVIEW_TOKEN = 'apercu';
 
 export const newSpaceToken = () => {
   const bytes = new Uint8Array(18);
@@ -21,6 +22,8 @@ export const readGuestToken = () => {
       localStorage.removeItem(TOKEN_KEY);
       return null;
     }
+    // Aperçu de test : parcours invité complet, rien n'est gardé ni écrit.
+    if (params.has('apercu')) return PREVIEW_TOKEN;
     const fromUrl = params.get('espace');
     if (fromUrl && /^[a-z0-9]{12,64}$/.test(fromUrl)) {
       localStorage.setItem(TOKEN_KEY, fromUrl);
